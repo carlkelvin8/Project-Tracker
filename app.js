@@ -1,0 +1,402 @@
+(function () {
+  "use strict";
+  const S = window.Store;
+  const KEY = "izipcore-project-tracker";
+  const $ = (selector, within = document) => within.querySelector(selector);
+  const main = $("#main");
+
+  let state = S.empty();
+  let unreadable = false;
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved) state = S.parse(saved);
+  } catch {
+    unreadable = true;
+  }
+  const filters = { query: "", status: "open", priority: "" };
+  const today = () => S.isoDate(new Date());
+
+  /* ---- Helpers ---- */
+  const esc = (value) =>
+    String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const options = (pairs, selected) =>
+    pairs.map(([k, v]) => `<option value="${esc(k)}"${k === selected ? " selected" : ""}>${esc(v)}</option>`).join("");
+  const tasksOf = (id) => state.tasks.filter((t) => t.projectId === id);
+  const projectOf = (id) => state.projects.find((p) => p.id === id);
+
+  function dateText(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    const sameYear = y === new Date().getFullYear();
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+      month: "short", day: "numeric", year: sameYear ? undefined : "numeric",
+    });
+  }
+  function dueLabel(task) {
+    if (!task.due) return "";
+    const now = today();
+    if (S.isOverdue(task, now)) return `<span class="due late">Overdue, ${esc(dateText(task.due))}</span>`;
+    const words = task.due === now ? "Today" : task.due === S.addDays(now, 1) ? "Tomorrow" : dateText(task.due);
+    return `<span class="due">${esc(words)}</span>`;
+  }
+
+  /* ---- Saving ---- */
+  function commit(next, message) {
+    const before = state;
+    state = next;
+    $("#toast").replaceChildren(); /* An older Undo would also take back this change. */
+    persist();
+    render();
+    if (message) {
+      toast(message, () => {
+        state = before;
+        persist();
+        render();
+      });
+    }
+  }
+  function persist() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch {
+      toast("This browser would not save the change. Export a backup before you close the page.");
+    }
+  }
+  let toastTimer;
+  function toast(message, undo) {
+    const box = $("#toast");
+    clearTimeout(toastTimer);
+    box.replaceChildren(message);
+    if (undo) {
+      const button = document.createElement("button");
+      button.textContent = "Undo";
+      button.onclick = () => {
+        box.replaceChildren();
+        undo();
+      };
+      box.append(button);
+    }
+    toastTimer = setTimeout(() => box.replaceChildren(), 8000);
+  }
+
+  /* ---- Views ---- */
+  const route = () => {
+    const hash = location.hash;
+    if (hash.startsWith("#/p/")) return { view: "project", id: decodeURIComponent(hash.slice(4)) };
+    return { view: hash === "#/tasks" ? "tasks" : "overview" };
+  };
+
+  function nav(current) {
+    const link = (href, text, on, count) =>
+      `<a href="${esc(href)}"${on ? ' aria-current="page"' : ""}><span>${esc(text)}</span>${
+        count === undefined ? "" : `<small aria-label="${count} open">${count}</small>`
+      }</a>`;
+    const open = (tasks) => tasks.filter((t) => t.status !== "done").length;
+    $("#nav").innerHTML =
+      link("#/", "Overview", current.view === "overview") +
+      link("#/tasks", "All tasks", current.view === "tasks", open(state.tasks)) +
+      `<div class="nav-projects"><h2>Projects</h2>${state.projects
+        .map((p) => link(`#/p/${encodeURIComponent(p.id)}`, p.name, current.id === p.id, open(tasksOf(p.id))))
+        .join("")}<button type="button" data-act="new-project">Add a project</button></div>`;
+  }
+
+  function bar(p) {
+    return `<div class="bar" role="progressbar" aria-label="Tasks done" aria-valuenow="${p.percent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.percent}%"></i></div>`;
+  }
+
+  function taskRow(t) {
+    const project = projectOf(t.projectId);
+    return `<li class="row">
+      <button type="button" class="row-title" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>
+      <span class="row-meta">${esc(project.name)}${t.owner ? `, ${esc(t.owner)}` : ""}</span>
+      <span class="row-tags">${t.priority === "high" ? '<span class="chip high">High</span>' : ""}<span class="chip ${t.status}">${S.label(S.STATUSES, t.status)}</span></span>
+      ${dueLabel(t) || '<span class="due none">No date</span>'}
+    </li>`;
+  }
+
+  function overview() {
+    if (!state.projects.length) {
+      return `<section class="hero blueprint first">
+        <div><h1>Put your first project on the board</h1>
+        <p>Add a project, break it into tasks, and move each one from to do to done.</p>
+        <div class="actions"><button type="button" class="btn sheet" data-act="new-project">Add a project</button>
+        <button type="button" class="link" data-act="example">Try it with example projects</button></div></div>
+        <img src="assets/izi/izi-superhero.webp" width="440" height="409" alt="" /></section>`;
+    }
+    const now = today();
+    const all = S.progress(state.tasks);
+    const late = state.tasks.filter((t) => S.isOverdue(t, now)).length;
+    const soon = S.dueSoon(state.tasks, now, 7);
+    const ahead = soon.length - late;
+    const headline = late
+      ? `${plural(late, "task")} overdue`
+      : ahead
+        ? `${plural(ahead, "task")} due this week`
+        : "Nothing due this week";
+    const facts = [
+      ["Active projects", state.projects.filter((p) => p.phase === "active").length],
+      ["Open tasks", all.total - all.done],
+      ["Due in 7 days", ahead],
+      ["Overdue", late],
+    ];
+    return `<section class="hero blueprint">
+        <div class="hero-top"><h1>${headline}</h1>
+        <img src="assets/izi/izi-${late || ahead ? "working" : "sleepy"}.webp" width="256" height="256" alt="" /></div>
+        <div class="dim" role="img" aria-label="${all.done} of ${all.total} tasks done">
+          <div class="dim-track"><i style="width:${all.percent}%"></i></div>
+          <span>${all.total ? `${all.done} of ${plural(all.total, "task")} done` : "No tasks yet"}</span>
+        </div>
+        <dl class="block">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+      </section>
+      <section><div class="head"><h2>Projects</h2>
+        <button type="button" class="btn primary" data-act="new-project">Add a project</button></div>
+        <div class="cards">${state.projects.map(projectCard).join("")}</div></section>
+      <section><div class="head"><h2>Late and due in 7 days</h2></div>
+        ${soon.length ? `<ul class="rows">${soon.map(taskRow).join("")}</ul>` : '<p class="blank">Nothing is late, and nothing is due in the next 7 days.</p>'}</section>`;
+  }
+
+  function projectCard(p) {
+    const tasks = tasksOf(p.id);
+    const done = S.progress(tasks);
+    const late = tasks.filter((t) => S.isOverdue(t, today())).length;
+    return `<a class="card" href="#/p/${esc(encodeURIComponent(p.id))}">
+      <span class="chip ${p.phase}">${S.label(S.PHASES, p.phase)}</span>
+      <h3>${esc(p.name)}</h3>
+      ${p.client ? `<p>${esc(p.client)}</p>` : ""}
+      <div class="card-foot">${bar(done)}
+        <p><span>${done.total ? `${done.done} of ${done.total} done` : "No tasks yet"}</span>
+        ${late ? `<span class="due late">${late} overdue</span>` : p.due ? `<span>Due ${esc(dateText(p.due))}</span>` : ""}</p></div>
+    </a>`;
+  }
+
+  function projectView(id) {
+    const p = projectOf(id);
+    if (!p) {
+      return `<h1>Project not found</h1><p class="blank">It may have been deleted. <a href="#/">Go to the overview</a></p>`;
+    }
+    const tasks = tasksOf(id);
+    const done = S.progress(tasks);
+    const facts = [p.client, S.label(S.PHASES, p.phase), p.due && `Due ${dateText(p.due)}`].filter(Boolean);
+    return `<header class="page-head"><div><h1>${esc(p.name)}</h1>
+        <p class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</p>
+        ${p.about ? `<p class="about">${esc(p.about)}</p>` : ""}</div>
+        <div class="actions"><button type="button" class="btn quiet" data-act="edit-project" data-id="${esc(id)}">Edit project</button>
+        <button type="button" class="btn primary" data-act="new-task" data-status="todo">Add a task</button></div></header>
+      <div class="overall">${bar(done)}<span>${done.total ? `${done.done} of ${done.total} done` : "No tasks yet"}</span></div>
+      <div class="board">${S.STATUSES.map(([key, name]) => {
+        const list = tasks.filter((t) => t.status === key);
+        return `<section class="column" data-column="${key}" aria-label="${name}">
+          <h2>${name} <small>${list.length}</small></h2>
+          <ul>${list.map(boardCard).join("")}</ul>
+          <button type="button" class="add" data-act="new-task" data-status="${key}" aria-label="Add a task to ${name}">Add a task</button>
+        </section>`;
+      }).join("")}</div>`;
+  }
+
+  function boardCard(t) {
+    return `<li class="task" draggable="true" data-task="${esc(t.id)}">
+      <button type="button" class="task-title" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>
+      ${t.notes ? `<p>${esc(t.notes)}</p>` : ""}
+      <div class="task-meta">${t.priority === "medium" ? "" : `<span class="chip ${t.priority}">${S.label(S.PRIORITIES, t.priority)}</span>`}
+        ${dueLabel(t)}${t.owner ? `<span class="owner">${esc(t.owner)}</span>` : ""}</div>
+      <select data-move="${esc(t.id)}" aria-label="Status of ${esc(t.title)}">${options(S.STATUSES, t.status)}</select>
+    </li>`;
+  }
+
+  function tasksView() {
+    return `<header class="page-head"><h1>All tasks</h1>
+        <div class="actions"><button type="button" class="btn primary" data-act="new-task" data-status="todo">Add a task</button></div></header>
+      <div class="filters">
+        <label>Search <input type="search" data-filter="query" value="${esc(filters.query)}" placeholder="Task, owner or project" /></label>
+        <label>Status <select data-filter="status">${options([["", "Any"], ["open", "Not done"], ...S.STATUSES], filters.status)}</select></label>
+        <label>Priority <select data-filter="priority">${options([["", "Any"], ...S.PRIORITIES], filters.priority)}</select></label>
+      </div><div id="results">${results()}</div>`;
+  }
+  function results() {
+    const found = S.filterTasks(state, filters);
+    if (found.length) return `<p class="count" role="status">${plural(found.length, "task")}</p><ul class="rows">${found.map(taskRow).join("")}</ul>`;
+    return `<p class="blank" role="status">${state.tasks.length ? "No tasks match. Change the search or the filters." : "No tasks yet. Add one to get started."}</p>`;
+  }
+
+  function render() {
+    const current = route();
+    /* Rebuilding the page drops focus, so find the same control again afterwards. */
+    const el = document.activeElement;
+    const mark = el && ["data-move", "data-id", "data-filter"].find((a) => el.hasAttribute(a));
+    const again = mark && `[${mark}="${CSS.escape(el.getAttribute(mark))}"]`;
+    nav(current);
+    main.innerHTML =
+      current.view === "project" ? projectView(current.id) : current.view === "tasks" ? tasksView() : overview();
+    document.title = `${current.view === "overview" ? "Overview" : $("h1", main).textContent} | IzipCore Project Tracker`;
+    if (again) $(again, main)?.focus();
+  }
+
+  /* ---- Dialogs ---- */
+  let editing = null;
+  function openForm(kind, row) {
+    const dialog = $(`#${kind}-dialog`);
+    const form = $("form", dialog);
+    editing = row;
+    if (kind === "project") form.elements.phase.innerHTML = options(S.PHASES);
+    else {
+      form.elements.projectId.innerHTML = options(state.projects.map((p) => [p.id, p.name]));
+      form.elements.status.innerHTML = options(S.STATUSES);
+      form.elements.priority.innerHTML = options(S.PRIORITIES);
+    }
+    for (const field of form.elements) if (field.name) field.value = row[field.name] ?? "";
+    $("h2", dialog).textContent = `${row.id ? "Edit" : "Add a"} ${kind}`;
+    $(".danger", dialog).hidden = !row.id;
+    dialog.showModal();
+  }
+  for (const kind of ["project", "task"]) {
+    const form = $(`#${kind}-form`);
+    const nameField = kind === "project" ? form.elements.name : form.elements.namedItem("title");
+    nameField.addEventListener("input", () => nameField.setCustomValidity(""));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!nameField.value.trim()) {
+        nameField.setCustomValidity("Give it a name.");
+        nameField.reportValidity();
+        return;
+      }
+      const row = { ...editing, ...Object.fromEntries(new FormData(form)) };
+      form.closest("dialog").close();
+      if (kind === "task") return commit(S.saveTask(state, row));
+      commit(S.saveProject(state, row));
+      if (!row.id) location.hash = `#/p/${encodeURIComponent(state.projects.at(-1).id)}`;
+    });
+  }
+
+  /* ---- Actions ---- */
+  const actions = {
+    "new-project": () => openForm("project", { phase: "active" }),
+    "edit-project": (el) => openForm("project", projectOf(el.dataset.id)),
+    "new-task": (el) => {
+      if (!state.projects.length) {
+        toast("Add a project first. Every task belongs to one.");
+        return openForm("project", { phase: "active" });
+      }
+      openForm("task", {
+        projectId: route().id || state.projects[0].id, status: el.dataset.status, priority: "medium",
+      });
+    },
+    "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === el.dataset.id)),
+    "delete-task": (el) => {
+      el.closest("dialog").close();
+      commit(S.removeTask(state, editing.id), "Task deleted.");
+    },
+    "delete-project": (el) => {
+      el.closest("dialog").close();
+      const count = tasksOf(editing.id).length;
+      const next = S.removeProject(state, editing.id);
+      if (route().id === editing.id) history.replaceState(null, "", "#/");
+      commit(next, count ? `Project and ${plural(count, "task")} deleted.` : "Project deleted.");
+    },
+    close: (el) => el.closest("dialog").close(),
+    example: () => commit(S.example(today()), "Example projects added."),
+    export: () => {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }));
+      link.download = `project-tracker-${today()}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    },
+    import: () => $("#file").click(),
+  };
+  document.addEventListener("click", (event) => {
+    const el = event.target.closest("[data-act]");
+    if (el) actions[el.dataset.act](el);
+  });
+  /* The hash is the route, so the skip link must not change it. */
+  $(".skip").addEventListener("click", (event) => {
+    event.preventDefault();
+    main.focus();
+  });
+  $("#file").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const next = S.parse(await file.text());
+      commit(next, `Backup imported: ${plural(next.projects.length, "project")}. It replaced what was here.`);
+    } catch {
+      toast("That file is not a tracker backup. Choose a .json file exported from here.");
+    }
+  });
+  main.addEventListener("change", (event) => {
+    const id = event.target.dataset.move;
+    if (id) commit(S.moveTask(state, id, event.target.value));
+  });
+  main.addEventListener("input", (event) => {
+    const name = event.target.dataset.filter;
+    if (!name) return;
+    filters[name] = event.target.value;
+    $("#results").innerHTML = results();
+  });
+
+  /* ---- Drag and drop. The status menu on each card does the same without a mouse. ---- */
+  let dragged = null;
+  const clearDrop = () => main.querySelectorAll(".over, .before").forEach((el) => el.classList.remove("over", "before"));
+  function dropPoint(column, y) {
+    return [...column.querySelectorAll(".task")].find((card) => {
+      const box = card.getBoundingClientRect();
+      return card.dataset.task !== dragged && y < box.top + box.height / 2;
+    });
+  }
+  main.addEventListener("dragstart", (event) => {
+    const card = event.target.closest?.(".task");
+    if (!card) return;
+    dragged = card.dataset.task;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", dragged);
+    card.classList.add("dragging");
+  });
+  main.addEventListener("dragover", (event) => {
+    const column = dragged && event.target.closest(".column");
+    clearDrop();
+    if (!column) return;
+    event.preventDefault();
+    column.classList.add("over");
+    dropPoint(column, event.clientY)?.classList.add("before");
+  });
+  main.addEventListener("drop", (event) => {
+    const column = dragged && event.target.closest(".column");
+    if (!column) return;
+    event.preventDefault();
+    const before = dropPoint(column, event.clientY);
+    const id = dragged;
+    dragged = null;
+    commit(S.moveTask(state, id, column.dataset.column, before?.dataset.task));
+  });
+  main.addEventListener("dragend", (event) => {
+    dragged = null;
+    clearDrop();
+    event.target.classList?.remove("dragging");
+  });
+
+  window.addEventListener("hashchange", () => {
+    render();
+    window.scrollTo(0, 0);
+    main.focus({ preventScroll: true });
+  });
+  /* Another tab saved: take its version, so this one does not overwrite it later. */
+  window.addEventListener("storage", (event) => {
+    if (event.key !== KEY && event.key !== null) return;
+    try {
+      state = event.newValue ? S.parse(event.newValue) : S.empty();
+      render();
+    } catch {
+      /* Keep what is on screen. */
+    }
+  });
+
+  render();
+  if (unreadable) {
+    try {
+      localStorage.setItem(`${KEY}-unreadable`, localStorage.getItem(KEY));
+    } catch {
+      /* Storage is blocked; there is nothing to keep. */
+    }
+    toast("The saved projects could not be read, so the tracker started empty.");
+  }
+})();

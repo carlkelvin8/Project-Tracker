@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1f4fd6" />
+    <meta name="description" content="Track projects, tasks and due dates." />
+    <title>Project Tracker | IzipCore</title>
+    <link rel="icon" href="assets/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <aside class="side blueprint">
+      <a class="logo" href="#/">
+        <svg viewBox="0 0 96 96" width="34" height="34" aria-hidden="true">
+          <path d="M70.6 23.7 A33 33 0 1 0 70.6 72.3" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" />
+          <circle cx="48" cy="35.5" r="5.6" fill="#2dd4bf" />
+          <rect x="44" y="45" width="8" height="21.5" rx="4" fill="currentColor" />
+        </svg>
+        IzipCore
+      </a>
+      <nav id="nav" aria-label="Main"></nav>
+      <div class="side-foot">
+        <p>Saved in this browser only.</p>
+        <button type="button" data-act="export">Export a backup</button>
+        <button type="button" data-act="import">Import a backup</button>
+        <input type="file" id="file" accept="application/json,.json" hidden />
+      </div>
+    </aside>
+    <main id="main" tabindex="-1"></main>
+
+    <dialog id="project-dialog" aria-labelledby="project-heading">
+      <form method="dialog" id="project-form">
+        <h2 id="project-heading"></h2>
+        <label>Project name <input name="name" required maxlength="120" autocomplete="off" /></label>
+        <label>Client <input name="client" maxlength="120" autocomplete="off" /></label>
+        <label>What it is <textarea name="about" rows="3" maxlength="1000"></textarea></label>
+        <div class="pair">
+          <label>Phase <select name="phase"></select></label>
+          <label>Due date <input name="due" type="date" /></label>
+        </div>
+        <div class="dialog-foot">
+          <button type="button" class="btn danger" data-act="delete-project">Delete project</button>
+          <button type="button" class="btn quiet" data-act="close">Cancel</button>
+          <button type="submit" class="btn primary">Save project</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="task-dialog" aria-labelledby="task-heading">
+      <form method="dialog" id="task-form">
+        <h2 id="task-heading"></h2>
+        <label>Task <input name="title" required maxlength="200" autocomplete="off" /></label>
+        <label>Notes <textarea name="notes" rows="3" maxlength="4000"></textarea></label>
+        <div class="pair">
+          <label>Project <select name="projectId" required></select></label>
+          <label>Owner <input name="owner" maxlength="80" autocomplete="off" /></label>
+          <label>Status <select name="status"></select></label>
+          <label>Priority <select name="priority"></select></label>
+          <label>Due date <input name="due" type="date" /></label>
+        </div>
+        <div class="dialog-foot">
+          <button type="button" class="btn danger" data-act="delete-task">Delete task</button>
+          <button type="button" class="btn quiet" data-act="close">Cancel</button>
+          <button type="submit" class="btn primary">Save task</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" role="status"></div>
+    <script src="store.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
