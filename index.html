@@ -32,14 +32,18 @@
 
     <dialog id="project-dialog" aria-labelledby="project-heading">
       <form method="dialog" id="project-form">
-        <h2 id="project-heading"></h2>
-        <label>Project name <input name="name" required maxlength="120" autocomplete="off" /></label>
-        <label>Client <input name="client" maxlength="120" autocomplete="off" /></label>
-        <label>What it is <textarea name="about" rows="3" maxlength="1000"></textarea></label>
-        <label id="from-field">Start from <select name="from"></select></label>
-        <div class="pair">
-          <label>Phase <select name="phase"></select></label>
-          <label>Due date <input name="due" type="date" /></label>
+        <div class="plan blueprint">
+          <h2 id="project-heading"></h2>
+          <input class="name" name="name" required maxlength="120" autocomplete="off" aria-label="Project name" placeholder="Name the project" />
+          <div class="specs">
+            <label>Client <input name="client" maxlength="120" autocomplete="off" placeholder="None" /></label>
+            <label>Due date <input name="due" type="date" /></label>
+            <fieldset class="wide"><legend>Phase</legend><div class="picks" data-picks="phase"></div></fieldset>
+            <label class="wide" id="from-field">Start from <select name="from"></select></label>
+          </div>
+        </div>
+        <div class="detail">
+          <label>What it is <textarea name="about" rows="3" maxlength="1000"></textarea></label>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn danger" data-act="delete-project">Delete project</button>
@@ -51,29 +55,41 @@
 
     <dialog id="task-dialog" aria-labelledby="task-heading">
       <form method="dialog" id="task-form">
-        <h2 id="task-heading"></h2>
-        <label>Task <input name="title" required maxlength="200" autocomplete="off" /></label>
-        <label>Notes <textarea name="notes" rows="3" maxlength="4000"></textarea></label>
-        <fieldset>
-          <legend>Checklist</legend>
-          <ul id="checklist"></ul>
-          <button type="button" class="add" data-act="add-item">Add an item</button>
-        </fieldset>
-        <div class="pair">
-          <label>Project <select name="projectId" required></select></label>
-          <label>Owner <input name="owner" maxlength="80" autocomplete="off" list="owners" /></label>
-          <label>Status <select name="status"></select></label>
-          <label>Priority <select name="priority"></select></label>
-          <label>Due date <input name="due" type="date" /></label>
-          <label>Repeat <select name="repeat"></select></label>
+        <div class="plan blueprint">
+          <h2 id="task-heading"></h2>
+          <input class="name" name="title" required maxlength="200" autocomplete="off" aria-label="Task name" placeholder="Name the task" />
+          <fieldset class="track"><legend class="sr-only">Status</legend><div data-picks="status"></div></fieldset>
+          <div class="specs">
+            <label>Project <select name="projectId" required></select></label>
+            <label>Owner <input name="owner" maxlength="80" autocomplete="off" list="owners" placeholder="No one yet" /></label>
+            <label>Due date <input name="due" type="date" /></label>
+            <fieldset class="wide"><legend>Priority</legend><div class="picks" data-picks="priority"></div></fieldset>
+            <label>Repeat <select name="repeat"></select></label>
+          </div>
+          <datalist id="owners"></datalist>
         </div>
-        <label>Links, one per line <textarea name="links" rows="2" placeholder="https://"></textarea></label>
-        <label>Add a comment <textarea name="comment" rows="2" maxlength="4000"></textarea></label>
-        <section id="log-section" aria-labelledby="log-heading">
-          <h3 id="log-heading">Comments and history</h3>
-          <ol id="log"></ol>
-        </section>
-        <datalist id="owners"></datalist>
+        <div class="tabs" role="tablist" aria-label="Task details">
+          <button type="button" role="tab" id="tab-notes" aria-controls="panel-notes" data-act="tab">Notes</button>
+          <button type="button" role="tab" id="tab-checklist" aria-controls="panel-checklist" data-act="tab">Checklist <small></small></button>
+          <button type="button" role="tab" id="tab-links" aria-controls="panel-links" data-act="tab">Links <small></small></button>
+          <button type="button" role="tab" id="tab-activity" aria-controls="panel-activity" data-act="tab">Activity <small></small></button>
+        </div>
+        <div class="detail">
+          <div role="tabpanel" id="panel-notes" aria-labelledby="tab-notes">
+            <textarea name="notes" maxlength="4000" aria-label="Notes" placeholder="What does someone need to know to do this?"></textarea>
+          </div>
+          <div role="tabpanel" id="panel-checklist" aria-labelledby="tab-checklist">
+            <ul id="checklist"></ul>
+            <button type="button" class="add" data-act="add-item">Add an item</button>
+          </div>
+          <div role="tabpanel" id="panel-links" aria-labelledby="tab-links">
+            <textarea name="links" aria-label="Links, one per line" placeholder="https://  (one link per line)"></textarea>
+          </div>
+          <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity">
+            <textarea name="comment" rows="2" maxlength="4000" aria-label="Add a comment" placeholder="Add a comment. It is saved with the task."></textarea>
+            <ol id="log" aria-label="Comments and history"></ol>
+          </div>
+        </div>
         <div class="dialog-foot">
           <button type="button" class="btn danger" data-act="delete-task">Delete task</button>
           <button type="button" class="btn quiet" data-act="close">Cancel</button>

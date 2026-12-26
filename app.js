@@ -312,13 +312,47 @@
   }
 
   /* ---- Dialogs ---- */
+  const picks = (form, name, pairs) => {
+    $(`[data-picks="${name}"]`, form).innerHTML = pairs
+      .map(([k, v]) => `<label><input type="radio" name="${name}" value="${k}" /><span>${v}</span></label>`)
+      .join("");
+  };
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  function showTab(name) {
+    for (const tab of tabs) {
+      const on = tab.id === `tab-${name}`;
+      tab.setAttribute("aria-selected", on);
+      tab.tabIndex = on ? 0 : -1;
+      $(`#${tab.getAttribute("aria-controls")}`).hidden = !on;
+    }
+  }
+  $(".tabs").addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = tabs[(tabs.indexOf(event.target) + step + tabs.length) % tabs.length];
+    showTab(next.id.slice(4));
+    next.focus();
+  });
+  /* What the closed tabs hold, so nothing in them goes unnoticed. */
+  function countTabs() {
+    const items = [...$("#checklist").children].filter((li) => li.children[1].value.trim());
+    const links = $("#task-form").elements.links.value.split("\n").filter((l) => l.trim()).length;
+    const comments = (editing.log || []).filter((e) => e.comment).length;
+    $("#tab-checklist small").textContent = items.length
+      ? `${items.filter((li) => li.children[0].checked).length}/${items.length}` : "";
+    $("#tab-links small").textContent = links || "";
+    $("#tab-activity small").textContent = comments || "";
+  }
+  $("#task-form").addEventListener("input", countTabs);
+
   let editing = null;
   function openForm(kind, row) {
     const dialog = $(`#${kind}-dialog`);
     const form = $("form", dialog);
     editing = row;
     if (kind === "project") {
-      form.elements.phase.innerHTML = options(S.PHASES);
+      picks(form, "phase", S.PHASES);
       form.elements.from.innerHTML = options([
         ["", "An empty board"],
         ...S.TEMPLATES.map(([key, name]) => [`template:${key}`, `${name} template`]),
@@ -332,14 +366,24 @@
       for (const item of row.checklist || []) addItem(item);
       showLog();
       form.elements.projectId.innerHTML = options(state.projects.map((p) => [p.id, p.name]));
-      form.elements.status.innerHTML = options(S.STATUSES);
-      form.elements.priority.innerHTML = options(S.PRIORITIES);
+      picks(form, "status", S.STATUSES);
+      picks(form, "priority", S.PRIORITIES);
     }
-    for (const field of form.elements) if (field.name) field.value = field.name === "links" ? (row.links || []).join("\n") : (row[field.name] ?? "");
+    for (const field of form.elements) {
+      if (field.type === "radio") field.checked = field.value === row[field.name];
+      else if (field.name) field.value = field.name === "links" ? (row.links || []).join("\n") : (row[field.name] ?? "");
+    }
+    if (kind === "task") {
+      showTab("notes");
+      countTabs();
+    }
     form.elements.links?.setCustomValidity("");
     $("h2", dialog).textContent = `${row.id ? "Edit" : "Add a"} ${kind}`;
     $(".danger", dialog).hidden = !row.id;
     dialog.showModal();
+    /* Browsers may scroll a long name to its end; start at the beginning. */
+    $(".name", dialog).setSelectionRange(0, 0);
+    $(".name", dialog).scrollLeft = 0;
   }
   const FIELDS = { title: "Name", projectId: "Project", status: "Status", owner: "Owner", priority: "Priority", due: "Due date", repeat: "Repeat" };
   function logText({ field, from, to }) {
@@ -350,7 +394,6 @@
   }
   function showLog() {
     const log = editing.log || [];
-    $("#log-section").hidden = !log.length;
     $("#log").innerHTML = log
       .map((entry, i) => {
         const when = new Date(entry.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -390,6 +433,7 @@
         row.links = row.links.split("\n").map((l) => l.trim()).filter(Boolean);
         const bad = row.links.find((l) => !S.validLink(l));
         if (bad) {
+          showTab("links");
           form.elements.links.setCustomValidity(`"${bad}" is not a web link. Start it with https://`);
           form.elements.links.reportValidity();
           return;
@@ -439,15 +483,18 @@
       if (route().id === editing.id) history.replaceState(null, "", "#/");
       commit(next, count ? `Project and ${plural(count, "task")} deleted.` : "Project deleted.");
     },
+    tab: (el) => showTab(el.id.slice(4)),
     "add-item": () => addItem().focus(),
     "remove-item": (el) => {
       el.closest("li").remove();
+      countTabs();
       $('[data-act="add-item"]').focus();
     },
     /* Takes effect when the task is saved, like every other change in the form. */
     "remove-comment": (el) => {
       editing = { ...editing, log: editing.log.filter((_, i) => i !== Number(el.dataset.at)) };
       showLog();
+      countTabs();
       $("#task-form").elements.comment.focus();
     },
     "show-owner": (el) => {
