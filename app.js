@@ -54,6 +54,7 @@
     else {
       gate = "";
       rev = data.rev;
+      backupProblem = data.backupProblem ?? "";
       state = { version: 1, projects: data.projects, tasks: data.tasks, people: data.people };
     }
     render();
@@ -142,6 +143,7 @@
     if (hash.startsWith("#/p/")) return { view: "project", id: decodeURIComponent(hash.slice(4)) };
     if (hash.startsWith("#/r/")) return { view: "report", id: decodeURIComponent(hash.slice(4)) };
     if (hash === "#/people" && isAdmin()) return { view: "people" };
+    if (hash === "#/backups" && isAdmin()) return { view: "backups" };
     return { view: { "#/tasks": "tasks", "#/calendar": "calendar" }[hash] || "overview" };
   };
 
@@ -155,7 +157,7 @@
       link("#/", "Overview", current.view === "overview") +
       link("#/tasks", "All tasks", current.view === "tasks", open(state.tasks)) +
       link("#/calendar", "Calendar", current.view === "calendar") +
-      (isAdmin() ? link("#/people", "People", current.view === "people") : "") +
+      (isAdmin() ? link("#/people", "People", current.view === "people") + link("#/backups", "Backups", current.view === "backups") : "") +
       (state.projects.length
         ? `<select class="jump" aria-label="Go to a project">${options(
             [["", "Go to a project"], ...state.projects.map((p) => [p.id, p.name])], current.id || "")}</select>`
@@ -204,7 +206,7 @@
       ["Due in 7 days", ahead],
       ["Overdue", late],
     ];
-    return `<section class="hero blueprint">
+    return `${problemNote()}<section class="hero blueprint">
         <div class="hero-top"><h1>${headline}</h1>
         <img src="assets/izi/izi-${late || ahead ? "working" : "sleepy"}.webp" width="256" height="256" alt="" /></div>
         <div class="dim" role="img" aria-label="${all.done} of ${all.total} tasks done">
@@ -367,6 +369,52 @@
           : `<p>No access</p><button type="button" data-act="person-on" data-id="${p.id}">Give access back</button>`}</li>`).join("")}</ul>`;
   }
 
+  /* ---- Backups ---- */
+  let backupInfo = null; /* Not part of the state: loaded when the page is opened */
+  let backupProblem = "";
+  const KINDS = { auto: "Daily", manual: "Made by an admin", "before-restore": "Made before a restore" };
+  const whenText = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  function problemNote() {
+    return backupProblem
+      ? `<p class="alert" role="alert"><b>The last backup failed.</b> ${esc(backupProblem)} It is tried again every hour.</p>` : "";
+  }
+  function backupsView() {
+    if (!backupInfo) loadBackups();
+    const { backups = [], sameDisk } = backupInfo ?? {};
+    const last = backups[0];
+    return `<header class="page-head"><div><h1>Backups</h1>
+        <p class="about">${!backupInfo ? "Loading" : last ? `Last one ${esc(whenText(last.at))}. Each is checked after it is made.` : "None yet."}</p></div>
+        <div class="actions"><button type="button" class="btn primary" data-act="backup-now">Back up now</button></div></header>
+      ${problemNote()}
+      ${sameDisk ? `<p class="alert soft"><b>These are on the same disk as the tracker.</b> If that disk fails, both are lost. Set <code>BACKUP_DIR</code> to another disk, or download one now and then.</p>` : ""}
+      ${backups.length ? `<ul class="rows people">${backups.map((b) => `<li>
+        <div><b>${esc(whenText(b.at))}</b><p>${KINDS[b.kind]}</p></div><p>${sizeText(b.size)}</p>
+        <a href="/api/backups/${b.name}" download>Download</a>
+        <button type="button" data-act="restore" data-name="${b.name}" data-at="${b.at}">Restore</button></li>`).join("")}</ul>` : ""}
+      <p class="hint after">One is made every day. The newest of each of the last 7 days, 4 weeks and 6 months is kept. They hold everything, accounts included, so keep downloads private.</p>`;
+  }
+  async function loadBackups(method = "GET") {
+    const res = await api(method, "/api/backups");
+    if (!res.ok) return toast(res.error);
+    backupInfo = res;
+    backupProblem = res.problem;
+    if (route().view === "backups") render();
+    return res;
+  }
+  $("#restore-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const res = await sending(form, () => inTurn(async () => {
+      const done = await api("POST", `/api/backups/${form.dataset.name}/restore`);
+      if (done.ok) {
+        backupInfo = null;
+        take(done);
+      }
+      return done;
+    }));
+    if (settle(form, res)) toast(`Restored the backup from ${whenText(form.dataset.at)}.`);
+  });
+
   /* ---- Before the tracker: first set-up, signing in, choosing a password ---- */
   const GATES = {
     login: {
@@ -433,7 +481,7 @@
     nav(current);
     /* An owner whose last task went away is no longer in the menu, so stop filtering by them. */
     if (filters.owner.startsWith("is:") && !S.owners(state).includes(filters.owner.slice(3))) filters.owner = "";
-    const views = { project: projectView, report: reportView, tasks: tasksView, calendar: calendarView, people: peopleView, overview };
+    const views = { project: projectView, report: reportView, tasks: tasksView, calendar: calendarView, people: peopleView, backups: backupsView, overview };
     main.innerHTML = views[current.view](current.id);
     document.title = `${current.view === "overview" ? "Overview" : $("h1", main).textContent} | IzipCore Project Tracker`;
     if (again) $(again, main)?.focus();
@@ -661,7 +709,7 @@
       return true;
     }
     let words = res.error ?? "";
-    if (res.status === 409) {
+    if (res.status === 409 && ["project-form", "task-form"].includes(form.id)) {
       const latest = [...state.projects, ...state.tasks].find((row) => row.id === editing.id);
       if (latest) {
         editing = { ...editing, version: latest.version, log: latest.log };
@@ -809,6 +857,23 @@
       $(".form-error", dialog).textContent = "";
       dialog.showModal();
     },
+    "backup-now": async (el) => {
+      el.disabled = true;
+      const res = await loadBackups("POST");
+      el.disabled = false;
+      if (res) toast("Backed up and checked.");
+    },
+    restore: async (el) => {
+      const { name, at } = el.dataset;
+      const res = await api("GET", `/api/backups/${name}/summary`);
+      if (!res.ok) return toast(res.error);
+      const dialog = $("#restore-dialog");
+      Object.assign($("form", dialog).dataset, { name, at });
+      $("#restore-when").textContent = whenText(at);
+      $("#restore-what").textContent = `${plural(res.projects, "project")} and ${plural(res.tasks, "task")}. There are ${plural(state.projects.length, "project")} and ${plural(state.tasks.length, "task")} now.`;
+      $(".form-error", dialog).textContent = "";
+      dialog.showModal();
+    },
     "new-person": () => {
       const dialog = $("#person-dialog");
       const form = $("form", dialog);
@@ -929,6 +994,7 @@
 
   window.addEventListener("hashchange", () => {
     if (gate) return;
+    backupInfo = null;
     render();
     window.scrollTo(0, 0);
     main.focus({ preventScroll: true });

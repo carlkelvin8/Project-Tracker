@@ -1,6 +1,6 @@
 /* Everything that touches the SQLite file. The rules about tasks themselves live in store.js. */
 "use strict";
-const { DatabaseSync } = require("node:sqlite");
+const { DatabaseSync, backup } = require("node:sqlite");
 const crypto = require("node:crypto");
 const S = require("./store.js");
 
@@ -381,8 +381,41 @@ function open(file) {
     return { projects: added.projects.length, tasks: added.tasks.length };
   }
 
+  /* ---- Backups; backups.js decides when and where ---- */
+  async function copyTo(path) {
+    await backup(db, path);
+    /* One plain file: without this, opening a copy to check it leaves -wal and -shm files beside it. */
+    const copy = new DatabaseSync(path);
+    copy.exec("pragma journal_mode = delete");
+    copy.close();
+  }
+  /* Takes the projects, tasks, history and files from a copy. Accounts stay as they are now, so that nobody
+     gets back an old password, or access that was removed. */
+  function restoreFrom(path) {
+    open(path).close(); /* Brings a copy made by an older version up to date */
+    db.prepare("attach ? as copy").run(path);
+    try {
+      if (get("select 1 from copy.users c where not exists (select 1 from main.users u where u.id = c.id and u.email = c.email)")) {
+        throw new Refused(409, "That backup has accounts this tracker does not. Restore it with the server stopped; the README says how.");
+      }
+      together(() => {
+        /* Higher than any version an open page may hold, so none of them can save over what was restored. */
+        const bump = Math.max(...["projects", "tasks"].map((t) => get(`select max(version) as v from main.${t}`).v ?? 0)) + 1;
+        for (const table of ["files", "log", "tasks", "projects"]) run(`delete from main.${table}`);
+        for (const table of ["projects", "tasks", "log", "files"]) {
+          const columns = all(`select name from pragma_table_info('${table}')`).map((c) => c.name);
+          const values = columns.map((c) => (c === "version" ? `version + ${bump}` : c));
+          run(`insert into main.${table} (${columns}) select ${values} from copy.${table} order by rowid`);
+        }
+      });
+    } finally {
+      db.exec("detach copy");
+    }
+    rev += 1;
+  }
+
   return {
-    isEmpty, setup, login, logout, userOf, changePassword, addPerson, changePerson,
+    copyTo, restoreFrom, isEmpty, setup, login, logout, userOf, changePassword, addPerson, changePerson,
     state, change, importBackup, addFile, readFile, removeFile, rev: () => rev, close: () => db.close(),
   };
 }

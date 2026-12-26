@@ -125,6 +125,22 @@
       </form>
     </dialog>
 
+    <dialog id="restore-dialog" aria-labelledby="restore-heading">
+      <form method="dialog" id="restore-form">
+        <div class="plan blueprint">
+          <h2 id="restore-heading">Go back to this backup</h2>
+          <p class="name" id="restore-when"></p>
+          <p id="restore-what"></p>
+        </div>
+        <div class="detail"><p>Projects, tasks, comments and files go back to how they were then, for everyone. Accounts and passwords stay as they are now. The tracker as it is now is backed up first, so you can come back to it.</p></div>
+        <p class="form-error" role="alert"></p>
+        <div class="dialog-foot">
+          <button type="button" class="btn quiet" data-act="close">Cancel</button>
+          <button type="submit" class="btn primary">Restore</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="secret-dialog" aria-labelledby="secret-heading">
       <div class="plan blueprint">
         <h2 id="secret-heading"></h2>

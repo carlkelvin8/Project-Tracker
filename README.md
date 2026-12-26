@@ -18,7 +18,7 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 
 ## Run it
 
-You need [Node](https://nodejs.org) 22.13 or later. There are no packages to install.
+You need [Node](https://nodejs.org) 22.16 or later. There are no packages to install.
 
 ```
 npm start
@@ -32,15 +32,36 @@ everyone else under **People**. Each person gets a temporary password and choose
 | `PORT` | `3000` | The port |
 | `HOST` | `127.0.0.1` | Only this computer can connect. Use `0.0.0.0` to let others on your network in |
 | `DB_FILE` | `data/tracker.db` | Where the data is kept |
+| `BACKUP_DIR` | `backups`, next to the data | Where the daily backups go |
 
 Passwords travel unencrypted over plain `http`. Before you put it on the internet, or on a network you do not trust,
 put it behind a web server that adds `https` and sends `X-Forwarded-Proto: https`.
 
 ## Where the data lives
 
-Everything is in one SQLite file, `data/tracker.db`, which git ignores. For a full backup, stop the server and copy
-the `data` folder. **Export a backup** saves the projects and tasks as JSON, without the accounts or the attached files; importing one adds
-what is missing and replaces nothing. Deleted projects and tasks leave the file for good after 30 days.
+Everything is in one SQLite file, `data/tracker.db`, which git ignores. Deleted projects and tasks leave it for good
+after 30 days. **Export a backup** saves only the projects and tasks as JSON, without the accounts or the attached
+files; importing one adds what is missing and replaces nothing.
+
+## Backups
+
+The server makes a full backup every day, while people keep working, and opens it to check that it is whole. It keeps
+the newest of each of the last 7 days, 4 weeks and 6 months. Admins see them under **Backups**, where they can also make
+one, download one, or restore one. If a backup fails, admins see it on the overview.
+
+**Put them on another disk.** By default they sit next to the data, so they help with mistakes but not with a dead disk.
+Set `BACKUP_DIR` to another drive, a network folder, or a folder that syncs to cloud storage.
+
+**Restoring in the app** brings back projects, tasks, comments and files. Accounts stay as they are now. The current
+state is backed up first.
+
+**If the server or its disk is gone**, set it up again, and before starting it run:
+
+```
+npm run restore -- path/to/backup.db
+```
+
+This brings back everything, accounts included. A database that is already there is moved aside, not deleted.
 
 **Moving from the earlier version**, which kept projects in the browser: open `index.html` the way you did before,
 export the projects it offers, then sign in to the new one and import that file.
@@ -53,6 +74,7 @@ If the only admin forgets their password, there is no reset by email yet.
 | --- | --- |
 | `server.js` | The web server and its API |
 | `db.js` | Accounts and data in SQLite |
+| `backups.js` | Making, checking and restoring backups |
 | `store.js` | Rules about projects and tasks, used by the page and the server |
 | `app.js` | Views, forms, drag and drop |
 | `styles.css` | The theme; its colors are at the top |
