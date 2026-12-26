@@ -20,11 +20,14 @@
         </svg>
         IzipCore
       </a>
+      <button type="button" class="more" data-act="more" aria-expanded="false" aria-controls="side-foot">More</button>
       <nav id="nav" aria-label="Main"></nav>
-      <div class="side-foot">
-        <p>Saved in this browser only.</p>
+      <div class="side-foot" id="side-foot">
+        <p id="who"></p>
         <button type="button" data-act="export">Export a backup</button>
-        <button type="button" data-act="import">Import a backup</button>
+        <button type="button" data-act="import" id="import">Import a backup</button>
+        <button type="button" data-act="password">Change password</button>
+        <button type="button" data-act="logout">Sign out</button>
         <input type="file" id="file" accept="application/json,.json" hidden />
       </div>
     </aside>
@@ -45,6 +48,7 @@
         <div class="detail">
           <label>What it is <textarea name="about" rows="3" maxlength="1000"></textarea></label>
         </div>
+        <p class="form-error" role="alert"></p>
         <div class="dialog-foot">
           <button type="button" class="btn danger" data-act="delete-project">Delete project</button>
           <button type="button" class="btn quiet" data-act="close">Cancel</button>
@@ -90,10 +94,60 @@
             <ol id="log" aria-label="Comments and history"></ol>
           </div>
         </div>
+        <p class="form-error" role="alert"></p>
         <div class="dialog-foot">
           <button type="button" class="btn danger" data-act="delete-task">Delete task</button>
           <button type="button" class="btn quiet" data-act="close">Cancel</button>
           <button type="submit" class="btn primary">Save task</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="person-dialog" aria-labelledby="person-heading">
+      <form method="dialog" id="person-form">
+        <div class="plan blueprint">
+          <h2 id="person-heading">Add a person</h2>
+          <input class="name" name="name" required maxlength="80" autocomplete="off" aria-label="Name" placeholder="Their name" />
+          <div class="specs">
+            <label class="wide">Email, for signing in <input name="email" type="email" required maxlength="200" autocomplete="off" placeholder="name@example.com" /></label>
+            <fieldset class="wide"><legend>Role</legend><div class="picks" data-picks="role"></div></fieldset>
+          </div>
+        </div>
+        <div class="detail"><p>Everyone can add and change projects and tasks. Admins can also delete projects, import backups and manage people.</p></div>
+        <p class="form-error" role="alert"></p>
+        <div class="dialog-foot">
+          <button type="button" class="btn quiet" data-act="close">Cancel</button>
+          <button type="submit" class="btn primary">Add person</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="secret-dialog" aria-labelledby="secret-heading">
+      <div class="plan blueprint">
+        <h2 id="secret-heading"></h2>
+        <output class="secret" id="secret"></output>
+      </div>
+      <div class="detail"><p>Send it to them privately. It is shown only now, and they choose their own when they sign in.</p></div>
+      <div class="dialog-foot">
+        <button type="button" class="btn quiet" data-act="copy-secret">Copy</button>
+        <button type="button" class="btn primary" data-act="close">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="password-dialog" aria-labelledby="password-heading">
+      <form method="dialog" id="password-form">
+        <div class="plan blueprint">
+          <h2 id="password-heading">Your account</h2>
+          <p class="name">Change password</p>
+          <div class="specs two">
+            <label>Current password <input name="current" type="password" required autocomplete="current-password" /></label>
+            <label>New password, 8 or more characters <input name="next" type="password" required minlength="8" maxlength="200" autocomplete="new-password" /></label>
+          </div>
+        </div>
+        <p class="form-error" role="alert"></p>
+        <div class="dialog-foot">
+          <button type="button" class="btn quiet" data-act="close">Cancel</button>
+          <button type="submit" class="btn primary">Change password</button>
         </div>
       </form>
     </dialog>

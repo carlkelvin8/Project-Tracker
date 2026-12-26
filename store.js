@@ -84,11 +84,11 @@
   function cleanLog(log) {
     return list(log)
       .filter((e) => e && !Number.isNaN(Date.parse(e.at)) && (text(e.comment) || [...LOGGED, "created"].includes(e.field)))
-      .map((e) =>
-        text(e.comment)
-          ? { at: e.at, comment: text(e.comment) }
-          : { at: e.at, field: e.field, from: text(e.from), to: text(e.to) },
-      );
+      .map((e) => ({
+        ...(e.id ? { id: e.id } : {}),
+        at: e.at,
+        ...(text(e.comment) ? { comment: text(e.comment) } : { field: e.field, from: text(e.from), to: text(e.to) }),
+      }));
   }
   function changes(state, old, task) {
     const at = new Date().toISOString();
@@ -109,6 +109,7 @@
       about: text(p.about),
       phase: oneOf(PHASES, p.phase, "active"),
       due: validDate(p.due),
+      version: Number.isInteger(p.version) ? p.version : 0,
     };
   }
   function cleanTask(t) {
@@ -128,6 +129,9 @@
         .map((item) => ({ text: text(item?.text), done: item?.done === true }))
         .filter((item) => item.text),
       log: cleanLog(t.log),
+      /* Kept by the server: how often the row was saved, and its place on the board. */
+      version: Number.isInteger(t.version) ? t.version : 0,
+      pos: Number.isFinite(t.pos) ? t.pos : 0,
     };
   }
 
@@ -149,14 +153,15 @@
     return rows.some((r) => r.id === row.id) ? rows.map((r) => (r.id === row.id ? row : r)) : [...rows, row];
   }
   const saveProject = (state, p) => ({ ...state, projects: upsert(state.projects, cleanProject(p)) });
-  /* "ana" becomes "Ana" when Ana already has tasks, so one person is not counted twice. */
+  /* "ana" becomes "Ana" when Ana has an account or tasks, so one person is not counted twice. */
   function sameOwner(state, owner) {
-    return owners(state).find((name) => name.toLowerCase() === owner.toLowerCase()) || owner;
+    const names = [...(state.people || []).map((p) => p.name), ...owners(state)];
+    return names.find((name) => name.toLowerCase() === owner.toLowerCase()) || owner;
   }
   function saveTask(state, t, today = isoDate(new Date())) {
     const task = cleanTask(t);
     const others = state.tasks.filter((x) => x.id !== task.id);
-    task.owner = sameOwner({ tasks: others }, task.owner);
+    task.owner = sameOwner({ people: state.people, tasks: others }, task.owner);
     task.log = [...task.log, ...changes(state, state.tasks.find((x) => x.id === task.id), task)];
     if (text(t.comment)) task.log.push({ at: new Date().toISOString(), comment: text(t.comment) });
     return repeatDone(state, { ...state, tasks: upsert(state.tasks, task) }, task.id, today);
@@ -203,6 +208,59 @@
     const at = beforeId ? tasks.findIndex((t) => t.id === beforeId) : -1;
     tasks.splice(at < 0 ? tasks.length : at, 0, { ...task, status, log: [...task.log, ...changes(state, task, { ...task, status })] });
     return repeatDone(state, { ...state, tasks }, id, today);
+  }
+
+  /* What to send to the server to get from one state to the next: the rows that differ, and the deleted ones.
+     A task's place is a number between its neighbours', so moving one does not touch the others. */
+  function diff(before, next) {
+    const old = new Map([...before.projects, ...before.tasks].map((row) => [row.id, row]));
+    const same = (row) => old.get(row.id) === row;
+    const gone = (rows, now) => rows.filter((row) => !now.some((r) => r.id === row.id));
+    const GAP = 1024;
+    const places = [];
+    let crowded = false;
+    next.tasks.forEach((t, i) => {
+      const low = places[i - 1];
+      const high = next.tasks.slice(i + 1).find(same)?.pos;
+      const fits = (low === undefined || t.pos > low) && (high === undefined || t.pos < high);
+      if (same(t) || (t.version > 0 && fits)) places.push(t.pos);
+      else if (high === undefined) places.push((low ?? 0) + GAP);
+      else if (low === undefined) places.push(high - GAP);
+      else {
+        places.push((low + high) / 2);
+        if (places[i] <= low || places[i] >= high) crowded = true;
+      }
+    });
+    const op = (type, { log, restore, ...row }) => ({ type, row, ...(restore ? { restore } : {}) });
+    return [
+      ...next.projects.filter((p) => !same(p)).map((p) => op("project", p)),
+      ...next.tasks.flatMap((t, i) => {
+        if (same(t) && !crowded) return [];
+        const comments = t.log.filter((e) => e.comment && !e.id).map((e) => e.comment);
+        return [{ ...op("task", { ...t, pos: crowded ? (i + 1) * GAP : places[i] }), ...(comments.length ? { comments } : {}) }];
+      }),
+      ...gone(before.tasks, next.tasks).map((t) => ({ type: "delete-task", id: t.id })),
+      ...gone(before.projects, next.projects).map((p) => ({ type: "delete-project", id: p.id })),
+    ];
+  }
+
+  /* Takes back one change, from `before` to `after`, and leaves whatever else happened since. */
+  function revert(current, before, after) {
+    const undo = (key) => {
+      const was = new Map(before[key].map((row) => [row.id, row]));
+      const became = new Map(after[key].map((row) => [row.id, row]));
+      const kept = current[key]
+        .filter((row) => was.has(row.id) || !became.has(row.id))
+        .map((row) => {
+          const old = was.get(row.id);
+          if (!old || !became.has(row.id) || old === became.get(row.id)) return row;
+          /* The version my change made. If someone saved after that, the server says so instead of losing theirs. */
+          return { ...old, version: old.version + 1 };
+        });
+      const back = before[key].filter((row) => !became.has(row.id)).map((row) => ({ ...row, restore: true }));
+      return [...kept, ...back];
+    };
+    return { ...current, projects: undo("projects"), tasks: undo("tasks").sort((a, b) => a.pos - b.pos) };
   }
 
   const isOverdue = (task, today) => task.status !== "done" && task.due !== "" && task.due < today;
@@ -298,6 +356,7 @@
   }
 
   const api = {
+    newId, cleanProject, cleanTask, changes, diff, revert,
     STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
     removeProject, removeTask, moveTask, isOverdue, progress, dueSoon, filterTasks, example,
   };

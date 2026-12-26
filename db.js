@@ -1,0 +1,338 @@
+/* Everything that touches the SQLite file. The rules about tasks themselves live in store.js. */
+"use strict";
+const { DatabaseSync } = require("node:sqlite");
+const crypto = require("node:crypto");
+const S = require("./store.js");
+
+const SESSION_DAYS = 30;
+const KEEP_DELETED_DAYS = 30;
+
+/* An error the person can act on; server.js sends it as { error } with this status. */
+class Refused extends Error {
+  constructor(status, message, extra = {}) {
+    super(message);
+    this.status = status;
+    this.extra = extra;
+  }
+}
+
+const SCHEMA = `
+  create table if not exists users (
+    id integer primary key,
+    email text not null unique collate nocase,
+    name text not null,
+    role text not null check (role in ('admin', 'member')),
+    password text not null,
+    must_change integer not null default 0,
+    active integer not null default 1
+  );
+  create table if not exists sessions (
+    token text primary key,
+    user_id integer not null references users(id),
+    expires text not null
+  );
+  create table if not exists projects (
+    id text primary key,
+    name text not null, client text not null, about text not null, phase text not null, due text not null,
+    version integer not null, deleted_at text
+  );
+  create table if not exists tasks (
+    id text primary key,
+    project_id text not null references projects(id),
+    title text not null, notes text not null, owner text not null, status text not null, priority text not null,
+    due text not null, repeat text not null, anchor integer not null,
+    links text not null, checklist text not null,
+    pos real not null, version integer not null, deleted_at text
+  );
+  create index if not exists tasks_project on tasks(project_id);
+  create table if not exists log (
+    id integer primary key,
+    task_id text not null references tasks(id),
+    at text not null,
+    user_id integer references users(id),
+    by_name text not null default '',
+    comment text not null default '', field text not null default '',
+    old text not null default '', new text not null default ''
+  );
+  create index if not exists log_task on log(task_id);
+`;
+
+const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
+const scrypt = (password, salt) =>
+  new Promise((resolve, reject) =>
+    crypto.scrypt(password, salt, 32, (error, key) => (error ? reject(error) : resolve(key))),
+  );
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  return `${salt.toString("hex")}:${(await scrypt(password, salt)).toString("hex")}`;
+}
+async function checkPassword(password, stored) {
+  const [salt, key] = stored.split(":").map((part) => Buffer.from(part, "hex"));
+  return crypto.timingSafeEqual(await scrypt(password, salt), key);
+}
+
+function text(value, max, message) {
+  const clean = typeof value === "string" ? value.trim() : "";
+  if (!clean || clean.length > max) throw new Refused(400, message);
+  return clean;
+}
+function newPassword(value) {
+  if (typeof value !== "string" || value.length < 8 || value.length > 200) {
+    throw new Refused(400, "Use a password of at least 8 characters.");
+  }
+  return value;
+}
+function email(value) {
+  const clean = text(value, 200, "Enter an email address.");
+  if (!/^\S+@\S+$/.test(clean)) throw new Refused(400, "Enter an email address, like ana@example.com.");
+  return clean;
+}
+const role = (value) => (value === "admin" ? "admin" : "member");
+
+function open(file) {
+  const db = new DatabaseSync(file);
+  db.exec("pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 3000;");
+  db.exec(SCHEMA);
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+  const get = (sql, ...args) => db.prepare(sql).get(...args);
+  const run = (sql, ...args) => db.prepare(sql).run(...args);
+  /* Everything inside happens, or none of it does. */
+  function together(work) {
+    db.exec("begin immediate");
+    try {
+      const result = work();
+      db.exec("commit");
+      return result;
+    } catch (error) {
+      db.exec("rollback");
+      throw error;
+    }
+  }
+
+  const now = () => new Date().toISOString();
+  const daysFromNow = (days) => new Date(Date.now() + days * 864e5).toISOString();
+  let rev = Date.now(); /* Goes up on every change, so a browser knows when it is behind. */
+
+  /* Deleted rows stay a while so that Undo works, then go for good. */
+  together(() => {
+    const before = daysFromNow(-KEEP_DELETED_DAYS);
+    run("delete from log where task_id in (select id from tasks where deleted_at < ?)", before);
+    run("delete from tasks where deleted_at < ?", before);
+    run("delete from projects where deleted_at < ? and id not in (select project_id from tasks)", before);
+    run("delete from sessions where expires < ?", now());
+  });
+
+  /* ---- People ---- */
+  const isEmpty = () => !get("select 1 from users limit 1");
+  function insertUser(person, password, mustChange) {
+    try {
+      return Number(
+        run("insert into users (email, name, role, password, must_change) values (?, ?, ?, ?, ?)",
+          person.email, person.name, person.role, password, mustChange ? 1 : 0).lastInsertRowid,
+      );
+    } catch (error) {
+      if (/unique/i.test(error.message)) throw new Refused(400, "Someone already uses that email address.");
+      throw error;
+    }
+  }
+  async function setup(input) {
+    const person = { name: text(input.name, 80, "Enter your name."), email: email(input.email), role: "admin" };
+    const password = await hashPassword(newPassword(input.password));
+    if (!isEmpty()) throw new Refused(403, "The tracker is already set up. Sign in instead.");
+    return startSession(insertUser(person, password, false));
+  }
+  function startSession(userId) {
+    const token = crypto.randomBytes(32).toString("base64url");
+    run("insert into sessions values (?, ?, ?)", hashToken(token), userId, daysFromNow(SESSION_DAYS));
+    return token;
+  }
+  const decoy = hashPassword("nobody has this password");
+  async function login(input) {
+    const user = get("select * from users where email = ? and active = 1", String(input.email ?? "").trim());
+    /* Check something either way, so the time taken does not tell which emails exist. */
+    const right = await checkPassword(String(input.password ?? "").slice(0, 200), user ? user.password : await decoy);
+    if (!user || !right) throw new Refused(401, "That email and password do not match.");
+    return startSession(user.id);
+  }
+  function userOf(token) {
+    if (!token) return undefined;
+    return get(
+      `select u.id, u.name, u.email, u.role, u.must_change as mustChange from sessions s join users u on u.id = s.user_id
+       where s.token = ? and s.expires > ? and u.active = 1`, hashToken(token), now());
+  }
+  const logout = (token) => run("delete from sessions where token = ?", hashToken(token));
+  async function changePassword(user, token, input) {
+    const { password } = get("select password from users where id = ?", user.id);
+    if (!(await checkPassword(String(input.current ?? "").slice(0, 200), password))) {
+      throw new Refused(400, "The current password is not right.");
+    }
+    if (input.next === input.current) throw new Refused(400, "Choose a password that is different from the current one.");
+    const next = await hashPassword(newPassword(input.next));
+    run("update users set password = ?, must_change = 0 where id = ?", next, user.id);
+    run("delete from sessions where user_id = ? and token <> ?", user.id, hashToken(token));
+  }
+
+  const adminOnly = (user) => {
+    if (user.role !== "admin") throw new Refused(403, "Only an admin can do that.");
+  };
+  const temporary = () => crypto.randomBytes(9).toString("base64url");
+  async function addPerson(user, input) {
+    adminOnly(user);
+    const person = { name: text(input.name, 80, "Enter a name."), email: email(input.email), role: role(input.role) };
+    const password = temporary();
+    insertUser(person, await hashPassword(password), true);
+    rev += 1;
+    return { password };
+  }
+  async function changePerson(user, id, input) {
+    adminOnly(user);
+    if (id === user.id) throw new Refused(400, "Ask another admin to change your own account.");
+    if (!get("select 1 from users where id = ?", id)) throw new Refused(404, "That person is not here any more.");
+    let password;
+    if (input.reset) {
+      password = temporary();
+      run("update users set password = ?, must_change = 1 where id = ?", await hashPassword(password), id);
+    }
+    if (input.role) run("update users set role = ? where id = ?", role(input.role), id);
+    if (typeof input.active === "boolean") run("update users set active = ? where id = ?", input.active ? 1 : 0, id);
+    if (input.reset || input.active === false) run("delete from sessions where user_id = ?", id);
+    rev += 1;
+    return { password };
+  }
+
+  /* ---- Projects and tasks ---- */
+  const toTask = ({ project_id, links, checklist, deleted_at, ...row }) => ({
+    ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), log: [],
+  });
+  function state(user) {
+    const tasks = all("select * from tasks where deleted_at is null order by pos, id").map(toTask);
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    for (const e of all(
+      `select l.* from log l join tasks t on t.id = l.task_id
+       where t.deleted_at is null order by l.id`)) {
+      const base = { id: e.id, at: e.at };
+      byId.get(e.task_id).log.push(
+        e.comment ? { ...base, comment: e.comment } : { ...base, field: e.field, from: e.old, to: e.new },
+      );
+    }
+    const people = all("select id, name, email, role, active from users order by name collate nocase").map((p) =>
+      user.role === "admin" ? { ...p, active: p.active === 1 } : { id: p.id, name: p.name, active: p.active === 1 });
+    return {
+      rev, me: user, people, tasks,
+      projects: all("select id, name, client, about, phase, due, version from projects where deleted_at is null order by rowid"),
+    };
+  }
+
+  function addLog(taskId, userId, entry) {
+    run("insert into log (task_id, at, user_id, comment, field, old, new) values (?, ?, ?, ?, ?, ?, ?)",
+      taskId, entry.at, userId, entry.comment ?? "", entry.field ?? "", entry.from ?? "", entry.to ?? "");
+  }
+  /* Saving a row needs the version it was based on. A different one means someone else saved in between.
+     A deleted row comes back only on purpose: by Undo (restore), or added again from scratch (version 0). */
+  function checkVersion(old, op, what) {
+    if (!old) return;
+    if (old.deleted_at ? op.row.version > 0 && !op.restore : old.version !== op.row.version) {
+      throw new Refused(409, old.deleted_at
+        ? `Someone deleted this ${what} in the meantime.`
+        : `Someone else changed this ${what} in the meantime.`, { gone: Boolean(old.deleted_at) });
+    }
+  }
+  const checkId = (id) => {
+    if (!/^[\w-]{1,64}$/.test(id)) throw new Refused(400, "That change was not understood.");
+  };
+  function saveProject(op) {
+    const p = S.cleanProject(op.row);
+    checkId(p.id);
+    if (!p.name) throw new Refused(400, "Give the project a name.");
+    const old = get("select * from projects where id = ?", p.id);
+    checkVersion(old, { ...op, row: p }, "project");
+    run(`insert into projects (id, name, client, about, phase, due, version) values (?, ?, ?, ?, ?, ?, ?)
+         on conflict (id) do update set name = excluded.name, client = excluded.client, about = excluded.about,
+         phase = excluded.phase, due = excluded.due, version = excluded.version, deleted_at = null`,
+      p.id, p.name, p.client, p.about, p.phase, p.due, (old?.version ?? 0) + 1);
+  }
+  function saveTask(user, op) {
+    const t = S.cleanTask(op.row);
+    checkId(t.id);
+    if (!t.title) throw new Refused(400, "Give the task a name.");
+    const project = get("select * from projects where id = ? and deleted_at is null", t.projectId);
+    if (!project) throw new Refused(409, "Someone deleted this project in the meantime.", { gone: true });
+    const old = get("select * from tasks where id = ?", t.id);
+    checkVersion(old, { ...op, row: t }, "task");
+    run(`insert into tasks (id, project_id, title, notes, owner, status, priority, due, repeat, anchor, links, checklist, pos, version)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         on conflict (id) do update set project_id = excluded.project_id, title = excluded.title, notes = excluded.notes,
+         owner = excluded.owner, status = excluded.status, priority = excluded.priority, due = excluded.due,
+         repeat = excluded.repeat, anchor = excluded.anchor, links = excluded.links, checklist = excluded.checklist,
+         pos = excluded.pos, version = excluded.version, deleted_at = null`,
+      t.id, t.projectId, t.title, t.notes, t.owner, t.status, t.priority, t.due, t.repeat, t.anchor,
+      JSON.stringify(t.links), JSON.stringify(t.checklist), t.pos, (old?.version ?? 0) + 1);
+    /* The history is written here, from what the database held, and not taken from the browser. */
+    const projects = all("select id, name from projects");
+    for (const entry of S.changes({ projects }, old && toTask(old), t)) addLog(t.id, user.id, entry);
+    for (const comment of Array.isArray(op.comments) ? op.comments : []) {
+      addLog(t.id, user.id, { at: now(), comment: text(comment, 4000, "Keep a comment under 4,000 characters.") });
+    }
+    for (const id of Array.isArray(op.removeComments) ? op.removeComments : []) removeComment(user, t.id, Number(id));
+  }
+  function removeComment(user, taskId, id) {
+    run("delete from log where id = ? and task_id = ? and comment <> ''", id, taskId);
+  }
+  function change(user, ops) {
+    if (!Array.isArray(ops)) throw new Refused(400, "That change was not understood.");
+    together(() => {
+      for (const op of ops) {
+        if (op?.type === "project" && op.row) saveProject(op);
+        else if (op?.type === "task" && op.row) saveTask(user, op);
+        else if (op?.type === "delete-task") {
+          run("update tasks set deleted_at = ?, version = version + 1 where id = ? and deleted_at is null", now(), String(op.id));
+        } else if (op?.type === "delete-project") {
+          adminOnly(user);
+          run("update tasks set deleted_at = ?, version = version + 1 where project_id = ? and deleted_at is null", now(), String(op.id));
+          run("update projects set deleted_at = ?, version = version + 1 where id = ? and deleted_at is null", now(), String(op.id));
+        } else throw new Refused(400, "That change was not understood.");
+      }
+    });
+    rev += 1;
+  }
+
+  /* Adds what a backup has and the tracker does not. Nothing already here is replaced. */
+  function importBackup(user, json) {
+    adminOnly(user);
+    let data;
+    try {
+      data = S.parse(json);
+    } catch {
+      throw new Refused(400, "That file is not a tracker backup. Choose a .json file exported from here.");
+    }
+    const has = (table, id) => get(`select 1 from ${table} where id = ? and deleted_at is null`, id);
+    const added = { projects: [], tasks: [] };
+    together(() => {
+      for (const p of data.projects) {
+        if (has("projects", p.id)) continue;
+        saveProject({ row: { ...p, version: 0 } });
+        added.projects.push(p.id);
+      }
+      let pos = get("select max(pos) as pos from tasks").pos ?? 0;
+      for (const t of data.tasks) {
+        if (has("tasks", t.id)) continue;
+        saveTask(user, { row: { ...t, version: 0, pos: (pos += 1024) } });
+        /* The backup's own history replaces the "added" line just written. */
+        if (t.log.length) {
+          run("delete from log where task_id = ?", t.id);
+          for (const entry of t.log) addLog(t.id, null, entry);
+        }
+        added.tasks.push(t.id);
+      }
+    });
+    rev += 1;
+    return { projects: added.projects.length, tasks: added.tasks.length };
+  }
+
+  return {
+    isEmpty, setup, login, logout, userOf, changePassword, addPerson, changePerson,
+    state, change, importBackup, rev: () => rev, close: () => db.close(),
+  };
+}
+
+module.exports = { open, Refused, SESSION_DAYS };

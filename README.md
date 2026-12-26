@@ -8,29 +8,55 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Calendar**: due dates by month; choose a day to add a task on it
 - **Who has what**: open and overdue tasks for each owner
 - **Tasks** can have a checklist, web links, and a daily, weekly or monthly repeat. Finishing a repeating task adds the next one
-- **Comments and history** on each task: dated comments, and a record of changes to its status, owner, dates and more. There are no accounts yet, so it does not say who
+- **Comments and history** on each task: dated comments, and a record of changes to its status, owner, dates and more. It does not say who yet
 - **Templates**: start a project from a built-in one, or copy the tasks of any project
 - **Client report** for each project, to print or save as PDF. It leaves out owners, notes, comments, links and priorities
+- **Shared**: everyone signs in to the same projects, and sees changes as they happen. If two people edit the same task, the second is told before anything is replaced
+- **Roles**: members can add and change projects and tasks. Admins can also delete projects, import backups and manage people
 - Undo after deleting, plus backup export and import
 
 ## Run it
 
-Open `index.html` in a browser. There is nothing to install or build. Any static host, such as GitHub Pages, can serve it.
+You need [Node](https://nodejs.org) 22.13 or later. There are no packages to install.
+
+```
+npm start
+```
+
+The first time, it prints a link for creating the admin account. After that, open http://localhost:3000 and add
+everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `PORT` | `3000` | The port |
+| `HOST` | `127.0.0.1` | Only this computer can connect. Use `0.0.0.0` to let others on your network in |
+| `DB_FILE` | `data/tracker.db` | Where the data is kept |
+
+Passwords travel unencrypted over plain `http`. Before you put it on the internet, or on a network you do not trust,
+put it behind a web server that adds `https` and sends `X-Forwarded-Proto: https`.
 
 ## Where the data lives
 
-Projects are saved in the browser's local storage. They are not shared between people or devices.
-Use **Export a backup** to move them or keep a copy. Importing a backup replaces what is there.
+Everything is in one SQLite file, `data/tracker.db`, which git ignores. For a full backup, stop the server and copy
+the `data` folder. **Export a backup** saves the projects and tasks as JSON, without the accounts; importing one adds
+what is missing and replaces nothing. Deleted projects and tasks leave the file for good after 30 days.
+
+**Moving from the earlier version**, which kept projects in the browser: open `index.html` the way you did before,
+export the projects it offers, then sign in to the new one and import that file.
+
+If the only admin forgets their password, there is no reset by email yet.
 
 ## Code
 
 | File | What it holds |
 | --- | --- |
-| `store.js` | Data rules, with no page code |
+| `server.js` | The web server and its API |
+| `db.js` | Accounts and data in SQLite |
+| `store.js` | Rules about projects and tasks, used by the page and the server |
 | `app.js` | Views, forms, drag and drop |
 | `styles.css` | The theme; its colors are at the top |
 
-Run the tests with `node --test` (Node 22 or later).
+Run the tests with `npm test`.
 
 The theme, logo mark and Izi pictures come from the `izip-marketing-agent` repository.
 The Anton and Manrope fonts are under the SIL Open Font License; see `assets/fonts`.

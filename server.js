@@ -1,0 +1,200 @@
+/* Serves the page and its API. No packages to install: Node has the web server and SQLite built in. */
+"use strict";
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { open, Refused, SESSION_DAYS } = require("./db.js");
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2",
+};
+/* Only these are public. The database and the server's own code are not. */
+const PUBLIC = /^\/(index\.html|app\.js|store\.js|styles\.css|assets\/(fonts\/|izi\/)?[\w-]+\.(svg|webp|woff2))$/;
+const MB = 1024 * 1024;
+
+function createApp({ file, setupCode }) {
+  const db = open(file);
+  const listeners = new Set();
+  const tellEveryone = () => {
+    for (const { res } of listeners) res.write(`data: ${db.rev()}\n\n`);
+  };
+  const heartbeat = setInterval(() => {
+    for (const { res } of listeners) res.write(": still here\n\n");
+  }, 25000);
+  heartbeat.unref();
+
+  /* Ten wrong passwords from one place for one email, then a 15 minute wait. */
+  const misses = new Map();
+  function countMiss(key) {
+    const recent = (misses.get(key) || []).filter((at) => at > Date.now() - 15 * 60e3);
+    misses.set(key, [...recent, Date.now()]);
+    if (misses.size > 5000) misses.delete(misses.keys().next().value);
+  }
+  const blocked = (key) => (misses.get(key) || []).filter((at) => at > Date.now() - 15 * 60e3).length >= 10;
+
+  const tokenOf = (req) => /(?:^|;\s*)session=([\w-]+)/.exec(req.headers.cookie || "")?.[1];
+  function cookie(req, token) {
+    const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+    return `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? SESSION_DAYS * 86400 : 0}${secure}`;
+  }
+  async function body(req, limit) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size <= limit) chunks.push(chunk);
+    }
+    if (size > limit) throw new Refused(413, `That is too big. The limit is ${limit / MB} MB.`);
+    return Buffer.concat(chunks);
+  }
+  async function json(req) {
+    try {
+      const data = JSON.parse((await body(req, 4 * MB)).toString("utf8"));
+      if (data && typeof data === "object") return data;
+    } catch (error) {
+      if (error instanceof Refused) throw error;
+    }
+    throw new Refused(400, "That request was not understood.");
+  }
+  function send(res, status, data, headers = {}) {
+    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
+    res.end(JSON.stringify(data));
+  }
+
+  async function api(req, res, url) {
+    const route = `${req.method} ${url.pathname}`;
+    /* A page on another site cannot make a signed-in browser change anything here. */
+    const origin = req.headers.origin;
+    if (req.method !== "GET" && origin && URL.parse(origin)?.host !== req.headers.host) {
+      throw new Refused(403, "That request came from another site.");
+    }
+
+    if (route === "POST /api/setup") {
+      const input = await json(req);
+      if (input.code !== setupCode) throw new Refused(403, "That setup code is not right. It is in the window where the server runs.");
+      return send(res, 200, {}, { "Set-Cookie": cookie(req, await db.setup(input)) });
+    }
+    if (route === "POST /api/login") {
+      const input = await json(req);
+      const key = `${req.socket.remoteAddress} ${String(input.email).trim().toLowerCase()}`;
+      if (blocked(key)) throw new Refused(429, "Too many tries. Wait 15 minutes, then try again.");
+      try {
+        const token = await db.login(input);
+        misses.delete(key);
+        return send(res, 200, {}, { "Set-Cookie": cookie(req, token) });
+      } catch (error) {
+        if (error instanceof Refused) countMiss(key);
+        throw error;
+      }
+    }
+
+    const token = tokenOf(req);
+    const user = db.userOf(token);
+    if (!user) return send(res, 401, { error: "You are signed out. Sign in and try again.", setup: db.isEmpty() });
+    if (route === "POST /api/logout") {
+      db.logout(token);
+      return send(res, 200, {}, { "Set-Cookie": cookie(req, "") });
+    }
+    if (route === "POST /api/password") {
+      await db.changePassword(user, token, await json(req));
+      return send(res, 200, {});
+    }
+    if (user.mustChange) {
+      if (route === "GET /api/state") return send(res, 200, { me: user });
+      throw new Refused(403, "Choose your own password first.");
+    }
+
+    if (route === "GET /api/state") return send(res, 200, db.state(user));
+    if (route === "GET /api/events") {
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
+      res.write(`data: ${db.rev()}\n\n`);
+      const listener = { res, userId: user.id };
+      listeners.add(listener);
+      res.on("close", () => listeners.delete(listener));
+      return;
+    }
+    if (route === "POST /api/changes") {
+      db.change(user, (await json(req)).ops);
+      send(res, 200, db.state(user));
+      return tellEveryone();
+    }
+    if (route === "POST /api/import") {
+      const added = db.importBackup(user, (await body(req, 20 * MB)).toString("utf8"));
+      send(res, 200, { ...db.state(user), added });
+      return tellEveryone();
+    }
+    if (route === "POST /api/people") {
+      send(res, 200, await db.addPerson(user, await json(req)));
+      return tellEveryone();
+    }
+    const person = /^PATCH \/api\/people\/(\d+)$/.exec(route);
+    if (person) {
+      const id = Number(person[1]);
+      send(res, 200, await db.changePerson(user, id, await json(req)));
+      /* Their open pages reconnect, and find out what changed for them. */
+      for (const l of listeners) {
+        if (l.userId !== id) continue;
+        listeners.delete(l); /* Writing to it after end() would stop the server. */
+        l.res.end();
+      }
+      return tellEveryone();
+    }
+    throw new Refused(404, "There is nothing here.");
+  }
+
+  function page(req, res, url) {
+    const name = url.pathname === "/" ? "/index.html" : url.pathname;
+    if (!["GET", "HEAD"].includes(req.method) || !PUBLIC.test(name)) throw new Refused(404, "There is nothing here.");
+    const full = path.join(__dirname, name);
+    if (!fs.existsSync(full)) throw new Refused(404, "There is nothing here.");
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(name)], "Cache-Control": "no-cache" });
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(full).pipe(res);
+  }
+
+  const server = http.createServer(async (req, res) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "same-origin");
+    res.setHeader("Content-Security-Policy",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    try {
+      const url = new URL(req.url, "http://localhost");
+      if (url.pathname.startsWith("/api/")) await api(req, res, url);
+      else page(req, res, url);
+    } catch (error) {
+      if (!(error instanceof Refused)) console.error(error);
+      if (res.headersSent) return res.end();
+      if (error instanceof Refused) send(res, error.status, { error: error.message, ...error.extra });
+      else send(res, 500, { error: "Something went wrong on the server. Try again." });
+    }
+  });
+  server.on("close", () => {
+    clearInterval(heartbeat);
+    db.close();
+  });
+  return { server, db };
+}
+
+if (require.main === module) {
+  const file = process.env.DB_FILE || path.join(__dirname, "data", "tracker.db");
+  const host = process.env.HOST || "127.0.0.1";
+  const port = Number(process.env.PORT) || 3000;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const setupCode = crypto.randomBytes(6).toString("hex");
+  const { server, db } = createApp({ file, setupCode });
+  server.listen(port, host, () => {
+    const address = `http://${["127.0.0.1", "0.0.0.0"].includes(host) ? "localhost" : host}:${port}/`;
+    console.log(`Project Tracker is running at ${address}`);
+    if (db.isEmpty()) console.log(`Create the first admin account here:\n  ${address}#/setup/${setupCode}`);
+  });
+  const stop = () => {
+    server.close();
+    server.closeAllConnections();
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+}
+
+module.exports = { createApp };

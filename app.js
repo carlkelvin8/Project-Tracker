@@ -5,14 +5,12 @@
   const $ = (selector, within = document) => within.querySelector(selector);
   const main = $("#main");
 
-  let state = S.empty();
-  let unreadable = false;
-  try {
-    const saved = localStorage.getItem(KEY);
-    if (saved) state = S.parse(saved);
-  } catch {
-    unreadable = true;
-  }
+  /* `me` is null while signed out. `rev` is the version of the data this page shows. */
+  let state = { ...S.empty(), people: [] };
+  let me = null;
+  let rev = 0;
+  let gate = "loading";
+  const isAdmin = () => me?.role === "admin";
   const filters = { query: "", status: "open", priority: "", owner: "" };
   let month = S.isoDate(new Date()).slice(0, 7);
   const today = () => S.isoDate(new Date());
@@ -41,27 +39,85 @@
     return `<span class="due">${esc(words)}</span>`;
   }
 
-  /* ---- Saving ---- */
-  function commit(next, message) {
-    const before = state;
-    state = next;
-    $("#toast").replaceChildren(); /* An older Undo would also take back this change. */
-    persist();
-    render();
-    if (message) {
-      toast(message, () => {
-        state = before;
-        persist();
-        render();
-      });
+  /* ---- Talking to the server ---- */
+  async function api(method, path, data) {
+    try {
+      const res = await fetch(path, { method, body: data === undefined || typeof data === "string" || data instanceof Blob ? data : JSON.stringify(data) });
+      return { ok: res.ok, status: res.status, ...(await res.json()) };
+    } catch {
+      return { ok: false, status: 0, error: "The server did not answer. Check that it is running, then try again." };
     }
   }
-  function persist() {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(state));
-    } catch {
-      toast("This browser would not save the change. Export a backup before you close the page.");
+  function take(data) {
+    me = data.me;
+    if (me.mustChange) gate = "password";
+    else {
+      gate = "";
+      rev = data.rev;
+      state = { version: 1, projects: data.projects, tasks: data.tasks, people: data.people };
     }
+    render();
+  }
+  async function load() {
+    const res = await api("GET", "/api/state");
+    if (res.ok) {
+      take(res);
+      if (!gate) listen();
+    } else if (res.status === 401) {
+      me = null;
+      gate = res.setup ? "setup" : "login";
+      render();
+    } else if (gate) {
+      gate = "offline";
+      render();
+    }
+  }
+  /* One thing at a time: each change starts from the state the last one left. */
+  let queue = Promise.resolve();
+  const inTurn = (work) => (queue = queue.then(work, work));
+
+  let events;
+  function listen() {
+    if (events) return;
+    events = new EventSource("/api/events");
+    events.onmessage = (event) => {
+      if (Number(event.data) === rev) return;
+      if (dragged) stale = true; /* Rebuilding the board now would drop the card. */
+      else inTurn(load);
+    };
+    events.onerror = () => {
+      if (events.readyState !== EventSource.CLOSED) return;
+      events = null;
+      inTurn(load);
+    };
+  }
+  let stale = false;
+
+  /* ---- Saving ---- */
+  /* `change` gets the current state and returns the next one. `message` may be text, or a function of the two.
+     With `quiet`, the caller shows the error. */
+  function commit(change, message, { quiet = false, removeComments = [] } = {}) {
+    return inTurn(async () => {
+      const before = state;
+      const next = change(before);
+      const ops = S.diff(before, next);
+      if (!ops.length) {
+        render();
+        return { ok: true };
+      }
+      if (removeComments.length) ops.find((op) => op.type === "task").removeComments = removeComments;
+      $("#toast").replaceChildren();
+      const res = await api("POST", "/api/changes", { ops });
+      if (res.ok) {
+        take(res);
+        const words = typeof message === "function" ? message(before, next) : message;
+        if (words) toast(words, () => commit((now) => S.revert(now, before, next)));
+        return res;
+      }
+      if (res.status === 409 || !quiet) await load();
+      if (!quiet) toast(res.status === 409 ? `${res.error} Your change was not saved. Look at the new version and try again.` : res.error);
+      return res;
+    });
   }
   let toastTimer;
   function toast(message, undo) {
@@ -85,6 +141,7 @@
     const hash = location.hash;
     if (hash.startsWith("#/p/")) return { view: "project", id: decodeURIComponent(hash.slice(4)) };
     if (hash.startsWith("#/r/")) return { view: "report", id: decodeURIComponent(hash.slice(4)) };
+    if (hash === "#/people" && isAdmin()) return { view: "people" };
     return { view: { "#/tasks": "tasks", "#/calendar": "calendar" }[hash] || "overview" };
   };
 
@@ -98,6 +155,7 @@
       link("#/", "Overview", current.view === "overview") +
       link("#/tasks", "All tasks", current.view === "tasks", open(state.tasks)) +
       link("#/calendar", "Calendar", current.view === "calendar") +
+      (isAdmin() ? link("#/people", "People", current.view === "people") : "") +
       (state.projects.length
         ? `<select class="jump" aria-label="Go to a project">${options(
             [["", "Go to a project"], ...state.projects.map((p) => [p.id, p.name])], current.id || "")}</select>`
@@ -127,7 +185,7 @@
         <div><h1>Put your first project on the board</h1>
         <p>Add a project, break it into tasks, and move each one from to do to done.</p>
         <div class="actions"><button type="button" class="btn sheet" data-act="new-project">Add a project</button>
-        <button type="button" class="link" data-act="example">Try it with example projects</button></div></div>
+        ${isAdmin() ? '<button type="button" class="link" data-act="example">Try it with example projects</button>' : ""}</div></div>
         <img src="assets/izi/izi-superhero.webp" width="440" height="409" alt="" /></section>`;
     }
     const now = today();
@@ -296,19 +354,89 @@
     return `<p class="blank" role="status">${state.tasks.length ? "No tasks match. Change the search or the filters." : "No tasks yet. Add one to get started."}</p>`;
   }
 
+  function peopleView() {
+    return `<header class="page-head"><h1>People</h1><div class="actions">
+        <button type="button" class="btn primary" data-act="new-person">Add a person</button></div></header>
+      <ul class="rows people">${state.people.map((p) => `<li class="${p.active ? "" : "off"}">
+        <div><b>${esc(p.name)}</b><p>${esc(p.email)}</p></div>
+        ${p.id === me.id ? `<p>You, ${p.role}</p>` : p.active
+          ? `<select data-role="${p.id}" aria-label="Role of ${esc(p.name)}">${options([["member", "Member"], ["admin", "Admin"]], p.role)}</select>
+             <button type="button" data-act="reset-person" data-id="${p.id}">Reset password</button>
+             <button type="button" class="off-button" data-act="person-off" data-id="${p.id}">Remove access</button>`
+          : `<p>No access</p><button type="button" data-act="person-on" data-id="${p.id}">Give access back</button>`}</li>`).join("")}</ul>`;
+  }
+
+  /* ---- Before the tracker: first set-up, signing in, choosing a password ---- */
+  const GATES = {
+    login: {
+      title: "Sign in", button: "Sign in", path: "/api/login",
+      text: "Use the email and password for your tracker account.",
+      fields: [["email", "Email", "email", "username"], ["password", "Password", "password", "current-password"]],
+    },
+    setup: {
+      title: "Set up the tracker", button: "Create the admin account", path: "/api/setup",
+      text: "This first account is the admin. You add everyone else after this.",
+      fields: [["name", "Your name", "text", "name"], ["email", "Email", "email", "username"],
+        ["password", "Password, 8 or more characters", "password", "new-password"], ["code", "Setup code, from the server window", "text", "off"]],
+    },
+    password: {
+      title: "Choose your password", button: "Save and continue", path: "/api/password",
+      text: "The one you were given was only for the first time.",
+      fields: [["current", "The password you were given", "password", "current-password"], ["next", "New password, 8 or more characters", "password", "new-password"]],
+    },
+  };
+  function gateView() {
+    if (gate === "loading") return "";
+    if (gate === "file") {
+      return `<section class="hero blueprint first"><div><h1>Start the server first</h1>
+        <p>The tracker now keeps its projects in a shared database. In this folder, run <b>npm start</b>, then open the address it shows.</p>
+        <div class="actions">${localStorage.getItem(KEY) ? '<button type="button" class="btn sheet" data-act="export-old">Export the projects saved in this browser</button>' : ""}</div></div></section>`;
+    }
+    if (gate === "offline") {
+      return `<section class="hero blueprint first"><div><h1>The server is not answering</h1><p>Check that it is running.</p>
+        <button type="button" class="btn sheet" data-act="reload">Try again</button></div></section>`;
+    }
+    const { title, text, fields, button } = GATES[gate];
+    const code = location.hash.startsWith("#/setup/") ? location.hash.slice(8) : "";
+    return `<form id="gate-form" class="hero blueprint first"><div><h1>${title}</h1><p>${text}</p>
+        <div class="specs two">${fields.map(([name, label, type, fill]) =>
+          `<label>${label} <input name="${name}" type="${type}" autocomplete="${fill}" required${name === "next" || (gate === "setup" && name === "password") ? ' minlength="8"' : ""} value="${name === "code" ? esc(code) : ""}" /></label>`).join("")}</div>
+        <p class="gate-error" role="alert"></p>
+        <button type="submit" class="btn sheet">${button}</button></div>
+        <img src="assets/izi/izi-${gate === "login" ? "developer" : "superhero"}.webp" width="440" height="440" alt="" /></form>`;
+  }
+
   function render() {
+    document.body.classList.toggle("gated", Boolean(gate));
+    if (gate) {
+      document.title = `${GATES[gate]?.title ?? "Project Tracker"} | IzipCore Project Tracker`;
+      /* Leave the form alone when only a background check brought us here again. */
+      if (!$("#gate-form") || $("#gate-form").dataset.gate !== gate) {
+        main.innerHTML = gateView();
+        const form = $("#gate-form");
+        if (form) {
+          form.dataset.gate = gate;
+          $("input", form).focus();
+        }
+      }
+      return;
+    }
+    $("#who").textContent = `Signed in as ${me.name}`;
+    $("#import").hidden = !isAdmin();
     const current = route();
     /* Rebuilding the page drops focus, so find the same control again afterwards. */
     const el = document.activeElement;
     const mark = el && ["data-move", "data-id", "data-filter"].find((a) => el.hasAttribute(a));
+    const caret = mark === "data-filter" && el.type === "search" ? el.selectionStart : null;
     const again = mark && `[${mark}="${CSS.escape(el.getAttribute(mark))}"]`;
     nav(current);
     /* An owner whose last task went away is no longer in the menu, so stop filtering by them. */
     if (filters.owner.startsWith("is:") && !S.owners(state).includes(filters.owner.slice(3))) filters.owner = "";
-    const views = { project: projectView, report: reportView, tasks: tasksView, calendar: calendarView, overview };
+    const views = { project: projectView, report: reportView, tasks: tasksView, calendar: calendarView, people: peopleView, overview };
     main.innerHTML = views[current.view](current.id);
     document.title = `${current.view === "overview" ? "Overview" : $("h1", main).textContent} | IzipCore Project Tracker`;
     if (again) $(again, main)?.focus();
+    if (caret !== null) $(again, main)?.setSelectionRange(caret, caret);
   }
 
   /* ---- Dialogs ---- */
@@ -361,7 +489,7 @@
       $("#from-field").hidden = Boolean(row.id);
     } else {
       form.elements.repeat.innerHTML = options(S.REPEATS);
-      $("#owners").innerHTML = S.owners(state).map((o) => `<option value="${esc(o)}"></option>`).join("");
+      $("#owners").innerHTML = [...new Set([...state.people.filter((p) => p.active).map((p) => p.name), ...S.owners(state)])].map((o) => `<option value="${esc(o)}"></option>`).join("");
       $("#checklist").replaceChildren();
       for (const item of row.checklist || []) addItem(item);
       showLog();
@@ -379,12 +507,15 @@
     }
     form.elements.links?.setCustomValidity("");
     $("h2", dialog).textContent = `${row.id ? "Edit" : "Add a"} ${kind}`;
-    $(".danger", dialog).hidden = !row.id;
+    $(".danger", dialog).hidden = !row.id || (kind === "project" && !isAdmin());
+    $(".form-error", dialog).textContent = "";
+    removed = [];
     dialog.showModal();
     /* Browsers may scroll a long name to its end; start at the beginning. */
     $(".name", dialog).setSelectionRange(0, 0);
     $(".name", dialog).scrollLeft = 0;
   }
+  let removed = []; /* Comments taken off in the open form */
   const FIELDS = { title: "Name", projectId: "Project", status: "Status", owner: "Owner", priority: "Priority", due: "Due date", repeat: "Repeat" };
   function logText({ field, from, to }) {
     if (field === "created") return "Task added";
@@ -421,7 +552,7 @@
     const form = $(`#${kind}-form`);
     const nameField = kind === "project" ? form.elements.name : form.elements.namedItem("title");
     nameField.addEventListener("input", () => nameField.setCustomValidity(""));
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (!nameField.value.trim()) {
         nameField.setCustomValidity("Give it a name.");
@@ -439,23 +570,101 @@
           return;
         }
         row.checklist = [...$("#checklist").children].map((li) => ({ done: li.children[0].checked, text: li.children[1].value }));
-        form.closest("dialog").close();
-        return commitTask(S.saveTask(state, row));
+        const res = await sending(form, () => commit((now) => S.saveTask(now, row), repeatMessage, { quiet: true, removeComments: removed }));
+        return settle(form, res);
       }
-      form.closest("dialog").close();
-      let next = S.saveProject(state, row);
-      if (!row.id) next = S.startFrom(next, next.projects.at(-1).id, row.from);
-      commit(next);
-      if (!row.id) location.hash = `#/p/${encodeURIComponent(state.projects.at(-1).id)}`;
+      const id = row.id || S.newId();
+      const res = await sending(form, () =>
+        commit((now) => {
+          const next = S.saveProject(now, { ...row, id });
+          return row.id ? next : S.startFrom(next, id, row.from);
+        }, undefined, { quiet: true }));
+      if (settle(form, res) && !row.id) location.hash = `#/p/${encodeURIComponent(id)}`;
     });
   }
 
+  /* Stops a second click while the first is on its way. */
+  async function sending(form, work) {
+    const button = $('[type="submit"]', form);
+    if (button.disabled) return { ok: false };
+    button.disabled = true;
+    const res = await work();
+    button.disabled = false;
+    return res;
+  }
+  /* Closes the form once it is saved. If not, it stays open with everything typed in it. */
+  function settle(form, res) {
+    if (res.ok) {
+      form.closest("dialog").close();
+      return true;
+    }
+    let words = res.error ?? "";
+    if (res.status === 409) {
+      const latest = [...state.projects, ...state.tasks].find((row) => row.id === editing.id);
+      if (latest) {
+        editing = { ...editing, version: latest.version, log: latest.log };
+        words += " What you typed is still here. Save again to replace their version, or cancel to see it.";
+      } else {
+        editing = { ...editing, id: undefined, version: 0, log: [] };
+        words += " Save again to add it as a new one.";
+      }
+    }
+    $(".form-error", form).textContent = words;
+    return false;
+  }
+
   /* A finished repeating task adds its next one; say so, because it may be out of sight. */
-  function commitTask(next) {
-    const known = new Set(state.tasks.map((t) => t.id));
+  function repeatMessage(before, next) {
+    const known = new Set(before.tasks.map((t) => t.id));
     const added = next.tasks.filter((t) => !known.has(t.id)).at(-1);
-    const repeated = added?.repeat && added.status === "todo" && next.tasks.some((t) => t.id !== added.id && t.title === added.title && t.status === "done" && state.tasks.find((o) => o.id === t.id)?.status !== "done");
-    commit(next, repeated ? `Done. The next one is due ${dateText(added.due)}.` : undefined);
+    const repeated = added?.repeat && added.status === "todo" && next.tasks.some((t) => t.id !== added.id && t.title === added.title && t.status === "done" && before.tasks.find((o) => o.id === t.id)?.status !== "done");
+    return repeated ? `Done. The next one is due ${dateText(added.due)}.` : undefined;
+  }
+
+  /* ---- Signing in, and people ---- */
+  main.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const res = await sending(form, () => api("POST", GATES[gate].path, Object.fromEntries(new FormData(form))));
+    if (!res.ok) {
+      if (res.error) $(".gate-error", form).textContent = res.error;
+      return;
+    }
+    if (location.hash.startsWith("#/setup/")) history.replaceState(null, "", "#/");
+    inTurn(load);
+  });
+  $("#password-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const res = await sending(form, () => api("POST", "/api/password", Object.fromEntries(new FormData(form))));
+    if (settle(form, res)) toast("Password changed. Your other devices are signed out.");
+  });
+  $("#person-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const person = Object.fromEntries(new FormData(form));
+    const res = await sending(form, () => api("POST", "/api/people", person));
+    if (settle(form, res)) showSecret(person.name, res.password);
+  });
+  function showSecret(name, password) {
+    $("#secret-heading").textContent = `Temporary password for ${name}`;
+    $("#secret").textContent = password;
+    $("#secret-dialog").showModal();
+  }
+  async function changePerson(id, change, message) {
+    const res = await api("PATCH", `/api/people/${id}`, change);
+    await inTurn(load);
+    if (!res.ok || message) toast(res.error ?? message);
+    return res;
+  }
+  const personOf = (el) => state.people.find((p) => p.id === Number(el.dataset.id));
+
+  function download(json) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    link.download = `project-tracker-${today()}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
   /* ---- Actions ---- */
@@ -474,14 +683,15 @@
     "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === el.dataset.id)),
     "delete-task": (el) => {
       el.closest("dialog").close();
-      commit(S.removeTask(state, editing.id), "Task deleted.");
+      const { id } = editing;
+      commit((now) => S.removeTask(now, id), "Task deleted.");
     },
     "delete-project": (el) => {
       el.closest("dialog").close();
-      const count = tasksOf(editing.id).length;
-      const next = S.removeProject(state, editing.id);
-      if (route().id === editing.id) history.replaceState(null, "", "#/");
-      commit(next, count ? `Project and ${plural(count, "task")} deleted.` : "Project deleted.");
+      const { id } = editing;
+      const count = tasksOf(id).length;
+      if (route().id === id) history.replaceState(null, "", "#/");
+      commit((now) => S.removeProject(now, id), count ? `Project and ${plural(count, "task")} deleted.` : "Project deleted.");
     },
     tab: (el) => showTab(el.id.slice(4)),
     "add-item": () => addItem().focus(),
@@ -492,6 +702,7 @@
     },
     /* Takes effect when the task is saved, like every other change in the form. */
     "remove-comment": (el) => {
+      removed.push(editing.log[Number(el.dataset.at)].id);
       editing = { ...editing, log: editing.log.filter((_, i) => i !== Number(el.dataset.at)) };
       showLog();
       countTabs();
@@ -510,14 +721,58 @@
     },
     print: () => window.print(),
     close: (el) => el.closest("dialog").close(),
-    example: () => commit(S.example(today()), "Example projects added."),
-    export: () => {
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }));
-      link.download = `project-tracker-${today()}.json`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    example: () => commit((now) => ({ ...now, ...S.example(today()) }), "Example projects added."),
+    more: (el) => {
+      const open = $(".side").classList.toggle("open");
+      el.setAttribute("aria-expanded", open);
+      el.textContent = open ? "Less" : "More";
     },
+    reload: () => inTurn(load),
+    logout: async () => {
+      await api("POST", "/api/logout");
+      location.hash = "#/";
+      location.reload();
+    },
+    password: () => {
+      const dialog = $("#password-dialog");
+      $("form", dialog).reset();
+      $(".form-error", dialog).textContent = "";
+      dialog.showModal();
+    },
+    "new-person": () => {
+      const dialog = $("#person-dialog");
+      const form = $("form", dialog);
+      form.reset();
+      picks(form, "role", [["member", "Member"], ["admin", "Admin"]]);
+      form.elements.role.value = "member";
+      $(".form-error", dialog).textContent = "";
+      dialog.showModal();
+    },
+    "reset-person": async (el) => {
+      const { id, name } = personOf(el);
+      const res = await changePerson(id, { reset: true });
+      if (res.ok) showSecret(name, res.password);
+    },
+    "person-off": (el) => {
+      const { id, name } = personOf(el);
+      changePerson(id, { active: false }, `${name} can no longer sign in. Their tasks and comments stay.`);
+    },
+    "person-on": (el) => {
+      const { id, name } = personOf(el);
+      changePerson(id, { active: true }, `${name} can sign in again.`);
+    },
+    "copy-secret": async (el) => {
+      try {
+        await navigator.clipboard.writeText($("#secret").textContent);
+        el.textContent = "Copied";
+        setTimeout(() => (el.textContent = "Copy"), 2000);
+      } catch {
+        /* Not allowed without https; select it, so Ctrl+C works. */
+        getSelection().selectAllChildren($("#secret"));
+      }
+    },
+    "export-old": () => download(localStorage.getItem(KEY)),
+    export: () => download(JSON.stringify({ version: 1, projects: state.projects, tasks: state.tasks }, null, 2)),
     import: () => $("#file").click(),
   };
   document.addEventListener("click", (event) => {
@@ -533,16 +788,22 @@
     const file = event.target.files[0];
     event.target.value = "";
     if (!file) return;
-    try {
-      const next = S.parse(await file.text());
-      commit(next, `Backup imported: ${plural(next.projects.length, "project")}. It replaced what was here.`);
-    } catch {
-      toast("That file is not a tracker backup. Choose a .json file exported from here.");
-    }
+    inTurn(async () => {
+      const res = await api("POST", "/api/import", file);
+      if (!res.ok) return toast(res.error);
+      take(res);
+      const { projects, tasks } = res.added;
+      toast(projects || tasks
+        ? `Added ${plural(projects, "project")} and ${plural(tasks, "task")} from the backup.`
+        : "Everything in that backup is already here.");
+    });
   });
   main.addEventListener("change", (event) => {
     const id = event.target.dataset.move;
-    if (id) commitTask(S.moveTask(state, id, event.target.value));
+    const { value } = event.target;
+    if (id) commit((now) => S.moveTask(now, id, value), repeatMessage);
+    const person = event.target.dataset.role;
+    if (person) changePerson(person, { role: value }, "Role changed.");
   });
   $("#nav").addEventListener("change", (event) => {
     if (event.target.value) location.hash = `#/p/${encodeURIComponent(event.target.value)}`;
@@ -586,37 +847,24 @@
     const before = dropPoint(column, event.clientY);
     const id = dragged;
     dragged = null;
-    commitTask(S.moveTask(state, id, column.dataset.column, before?.dataset.task));
+    commit((now) => S.moveTask(now, id, column.dataset.column, before?.dataset.task), repeatMessage);
   });
   main.addEventListener("dragend", (event) => {
     dragged = null;
     clearDrop();
     event.target.classList?.remove("dragging");
+    if (stale) inTurn(load);
+    stale = false;
   });
 
   window.addEventListener("hashchange", () => {
+    if (gate) return;
     render();
     window.scrollTo(0, 0);
     main.focus({ preventScroll: true });
   });
-  /* Another tab saved: take its version, so this one does not overwrite it later. */
-  window.addEventListener("storage", (event) => {
-    if (event.key !== KEY && event.key !== null) return;
-    try {
-      state = event.newValue ? S.parse(event.newValue) : S.empty();
-      render();
-    } catch {
-      /* Keep what is on screen. */
-    }
-  });
-
-  render();
-  if (unreadable) {
-    try {
-      localStorage.setItem(`${KEY}-unreadable`, localStorage.getItem(KEY));
-    } catch {
-      /* Storage is blocked; there is nothing to keep. */
-    }
-    toast("The saved projects could not be read, so the tracker started empty.");
-  }
+  if (location.protocol === "file:") {
+    gate = "file";
+    render();
+  } else inTurn(load);
 })();
