@@ -19,6 +19,19 @@
     ["complete", "Complete"],
   ];
 
+  const REPEATS = [
+    ["", "Does not repeat"],
+    ["daily", "Every day"],
+    ["weekly", "Every week"],
+    ["monthly", "Every month"],
+  ];
+  /* Starting points for a new project. Any existing project can be copied as one too. */
+  const TEMPLATES = [
+    ["website", "Website", ["Agree the page list", "Collect text and photos", "Design the homepage", "Build the pages", "Test on phones", "Launch"]],
+    ["app", "Mobile app", ["Interview users", "Sketch the main flow", "Design the screens", "Build the first version", "Test with users", "Submit to the app stores"]],
+    ["campaign", "Marketing campaign", ["Set the goal and budget", "Choose the channels", "Write the posts", "Design the visuals", "Get approval", "Publish", "Review the results"]],
+  ];
+
   const keys = (pairs) => pairs.map(([key]) => key);
   const oneOf = (pairs, value, fallback) => (keys(pairs).includes(value) ? value : fallback);
   const label = (pairs, key) => (pairs.find(([k]) => k === key) || ["", ""])[1];
@@ -38,6 +51,33 @@
   function validDate(value) {
     return /^\d{4}-\d{2}-\d{2}$/.test(value || "") && addDays(value, 0) === value ? value : "";
   }
+
+  const lastDay = (y, m) => new Date(y, m, 0).getDate();
+  /* The next date after `today` in a repeat. `anchor` is the day of the month first chosen,
+     so a task due on the 31st goes 31 Jan, 28 Feb, 31 Mar and does not get stuck on the 28th. */
+  function nextDue(due, repeat, today, anchor) {
+    let [y, m, d] = due.split("-").map(Number);
+    const wanted = anchor && Math.min(anchor, lastDay(y, m)) === d ? anchor : d;
+    let next = due;
+    do {
+      if (repeat === "monthly") {
+        m += 1;
+        if (m > 12) [y, m] = [y + 1, 1];
+        next = isoDate(new Date(y, m - 1, Math.min(wanted, lastDay(y, m))));
+      } else next = addDays(next, repeat === "weekly" ? 7 : 1);
+    } while (next <= today);
+    return { due: next, anchor: repeat === "monthly" ? wanted : 0 };
+  }
+  /* Only web links: anything else, such as javascript:, is not safe to click. */
+  function validLink(value) {
+    try {
+      const url = new URL(value);
+      return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+    } catch {
+      return "";
+    }
+  }
+  const list = (value) => (Array.isArray(value) ? value : []);
 
   function cleanProject(p) {
     return {
@@ -59,6 +99,12 @@
       status: oneOf(STATUSES, t.status, "todo"),
       priority: oneOf(PRIORITIES, t.priority, "medium"),
       due: validDate(t.due),
+      repeat: oneOf(REPEATS, t.repeat, ""),
+      anchor: Number.isInteger(t.anchor) && t.anchor > 0 && t.anchor < 32 ? t.anchor : 0,
+      links: list(t.links).map(validLink).filter(Boolean),
+      checklist: list(t.checklist)
+        .map((item) => ({ text: text(item?.text), done: item?.done === true }))
+        .filter((item) => item.text),
     };
   }
 
@@ -80,7 +126,42 @@
     return rows.some((r) => r.id === row.id) ? rows.map((r) => (r.id === row.id ? row : r)) : [...rows, row];
   }
   const saveProject = (state, p) => ({ ...state, projects: upsert(state.projects, cleanProject(p)) });
-  const saveTask = (state, t) => ({ ...state, tasks: upsert(state.tasks, cleanTask(t)) });
+  /* "ana" becomes "Ana" when Ana already has tasks, so one person is not counted twice. */
+  function sameOwner(state, owner) {
+    return owners(state).find((name) => name.toLowerCase() === owner.toLowerCase()) || owner;
+  }
+  function saveTask(state, t, today = isoDate(new Date())) {
+    const task = cleanTask(t);
+    const others = state.tasks.filter((x) => x.id !== task.id);
+    task.owner = sameOwner({ tasks: others }, task.owner);
+    return repeatDone(state, { ...state, tasks: upsert(state.tasks, task) }, task.id, today);
+  }
+  /* When a repeating task becomes done, adds the next one. The finished one stops repeating,
+     so moving it out of Done and back does not add another. */
+  function repeatDone(before, after, id, today) {
+    const old = before.tasks.find((t) => t.id === id);
+    const task = after.tasks.find((t) => t.id === id);
+    if (task.status !== "done" || !task.repeat || old?.status === "done") return after;
+    const next = {
+      ...task,
+      ...nextDue(task.due || today, task.repeat, today, task.anchor),
+      id: newId(),
+      status: "todo",
+      checklist: task.checklist.map((item) => ({ ...item, done: false })),
+    };
+    return { ...after, tasks: [...upsert(after.tasks, { ...task, repeat: "" }), next] };
+  }
+  /* Tasks for a new project: from a template, or copied from another project without dates or progress. */
+  function startFrom(state, projectId, from) {
+    const template = TEMPLATES.find(([key]) => from === `template:${key}`);
+    const rows = template
+      ? template[2].map((title) => ({ title }))
+      : state.tasks
+          .filter((t) => from === `project:${t.projectId}`)
+          .map((t) => ({ ...t, due: "", anchor: 0, status: "todo", checklist: t.checklist.map((i) => ({ ...i, done: false })) }));
+    const added = rows.map((row) => cleanTask({ ...row, id: "", projectId }));
+    return { ...state, tasks: [...state.tasks, ...added] };
+  }
   const removeTask = (state, id) => ({ ...state, tasks: state.tasks.filter((t) => t.id !== id) });
   const removeProject = (state, id) => ({
     ...state,
@@ -89,13 +170,13 @@
   });
 
   /* Puts a task in a column, above `beforeId`, or at the end without one. */
-  function moveTask(state, id, status, beforeId) {
+  function moveTask(state, id, status, beforeId, today = isoDate(new Date())) {
     const task = state.tasks.find((t) => t.id === id);
     if (!task || beforeId === id || !keys(STATUSES).includes(status)) return state;
     const tasks = state.tasks.filter((t) => t.id !== id);
     const at = beforeId ? tasks.findIndex((t) => t.id === beforeId) : -1;
     tasks.splice(at < 0 ? tasks.length : at, 0, { ...task, status });
-    return { ...state, tasks };
+    return repeatDone(state, { ...state, tasks }, id, today);
   }
 
   const isOverdue = (task, today) => task.status !== "done" && task.due !== "" && task.due < today;
@@ -113,7 +194,35 @@
       .sort((a, b) => a.due.localeCompare(b.due));
   }
 
-  function filterTasks(state, { query = "", status = "", priority = "" }) {
+  const owners = (state) =>
+    [...new Set(state.tasks.map((t) => t.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+  /* Open and late tasks per owner, busiest first. "" is work nobody has taken. */
+  function workload(tasks, today) {
+    const rows = new Map();
+    for (const t of tasks) {
+      if (t.status === "done") continue;
+      const row = rows.get(t.owner) || { owner: t.owner, open: 0, late: 0 };
+      row.open += 1;
+      if (isOverdue(t, today)) row.late += 1;
+      rows.set(t.owner, row);
+    }
+    return [...rows.values()].sort((a, b) => b.open - a.open || a.owner.localeCompare(b.owner));
+  }
+
+  /* The dates a month page shows: whole weeks, Sunday first. `month` is YYYY-MM. */
+  function monthDays(month) {
+    const [y, m] = month.split("-").map(Number);
+    const first = `${month}-01`;
+    const start = addDays(first, -new Date(y, m - 1, 1).getDay());
+    const end = isoDate(new Date(y, m, 0));
+    const days = [];
+    for (let day = start; day <= end || days.length % 7; day = addDays(day, 1)) days.push(day);
+    return days;
+  }
+
+  /* `owner` is "" for anyone, "none" for unassigned, or "is:" and a name. */
+  function filterTasks(state, { query = "", status = "", priority = "", owner = "" }) {
     const names = new Map(state.projects.map((p) => [p.id, p.name]));
     const q = query.trim().toLowerCase();
     return state.tasks
@@ -121,6 +230,7 @@
         (t) =>
           (!status || (status === "open" ? t.status !== "done" : t.status === status)) &&
           (!priority || t.priority === priority) &&
+          (!owner || (owner === "none" ? !t.owner : owner === `is:${t.owner}`)) &&
           (!q || [t.title, t.notes, t.owner, names.get(t.projectId)].join("\n").toLowerCase().includes(q)),
       )
       .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
@@ -148,11 +258,21 @@
     ].map(([projectId, title, status, priority, due, owner], i) => ({
       id: `ex-${i}`, projectId, title, status, priority, owner, due: due === null ? "" : day(due),
     }));
+    tasks[1].checklist = [
+      { text: "List the fields", done: true },
+      { text: "Add pickup times", done: true },
+      { text: "Send a confirmation email", done: false },
+    ];
+    tasks[4].links = ["https://example.com/homepage"];
+    tasks.push({
+      id: "ex-weekly", projectId: "ex-site", title: "Send the weekly update", status: "todo",
+      priority: "medium", owner: "Carla", due: day(2), repeat: "weekly",
+    });
     return parse(JSON.stringify({ projects, tasks }));
   }
 
   const api = {
-    STATUSES, PRIORITIES, PHASES, label, empty, isoDate, addDays, parse, saveProject, saveTask,
+    STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
     removeProject, removeTask, moveTask, isOverdue, progress, dueSoon, filterTasks, example,
   };
   if (typeof module === "object" && module.exports) module.exports = api;

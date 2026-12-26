@@ -4,7 +4,12 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 
 - **Overview**: what is overdue, what is due in 7 days, and how far along each project is
 - **Board** for each project: To do, In progress, Review, Done. Drag cards, or use the status menu on each one
-- **All tasks**: search, and filter by status and priority
+- **All tasks**: search, and filter by status, owner and priority
+- **Calendar**: due dates by month; choose a day to add a task on it
+- **Who has what**: open and overdue tasks for each owner
+- **Tasks** can have a checklist, web links, and a daily, weekly or monthly repeat. Finishing a repeating task adds the next one
+- **Templates**: start a project from a built-in one, or copy the tasks of any project
+- **Client report** for each project, to print or save as PDF. It leaves out owners, notes, links and priorities
 - Undo after deleting, plus backup export and import
 
 ## Run it

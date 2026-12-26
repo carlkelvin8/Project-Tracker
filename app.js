@@ -13,7 +13,8 @@
   } catch {
     unreadable = true;
   }
-  const filters = { query: "", status: "open", priority: "" };
+  const filters = { query: "", status: "open", priority: "", owner: "" };
+  let month = S.isoDate(new Date()).slice(0, 7);
   const today = () => S.isoDate(new Date());
 
   /* ---- Helpers ---- */
@@ -83,7 +84,8 @@
   const route = () => {
     const hash = location.hash;
     if (hash.startsWith("#/p/")) return { view: "project", id: decodeURIComponent(hash.slice(4)) };
-    return { view: hash === "#/tasks" ? "tasks" : "overview" };
+    if (hash.startsWith("#/r/")) return { view: "report", id: decodeURIComponent(hash.slice(4)) };
+    return { view: { "#/tasks": "tasks", "#/calendar": "calendar" }[hash] || "overview" };
   };
 
   function nav(current) {
@@ -95,6 +97,11 @@
     $("#nav").innerHTML =
       link("#/", "Overview", current.view === "overview") +
       link("#/tasks", "All tasks", current.view === "tasks", open(state.tasks)) +
+      link("#/calendar", "Calendar", current.view === "calendar") +
+      (state.projects.length
+        ? `<select class="jump" aria-label="Go to a project">${options(
+            [["", "Go to a project"], ...state.projects.map((p) => [p.id, p.name])], current.id || "")}</select>`
+        : "") +
       `<div class="nav-projects"><h2>Projects</h2>${state.projects
         .map((p) => link(`#/p/${encodeURIComponent(p.id)}`, p.name, current.id === p.id, open(tasksOf(p.id))))
         .join("")}<button type="button" data-act="new-project">Add a project</button></div>`;
@@ -152,7 +159,72 @@
         <button type="button" class="btn primary" data-act="new-project">Add a project</button></div>
         <div class="cards">${state.projects.map(projectCard).join("")}</div></section>
       <section><div class="head"><h2>Late and due in 7 days</h2></div>
-        ${soon.length ? `<ul class="rows">${soon.map(taskRow).join("")}</ul>` : '<p class="blank">Nothing is late, and nothing is due in the next 7 days.</p>'}</section>`;
+        ${soon.length ? `<ul class="rows">${soon.map(taskRow).join("")}</ul>` : '<p class="blank">Nothing is late, and nothing is due in the next 7 days.</p>'}</section>
+      ${S.owners(state).length ? workloadSection(now) : ""}`;
+  }
+
+  function workloadSection(now) {
+    const rows = S.workload(state.tasks, now);
+    if (!rows.length) return "";
+    const most = Math.max(...rows.map((r) => r.open));
+    return `<section><div class="head"><h2>Who has what</h2></div><ul class="rows load">${rows
+      .map(
+        (r) => `<li><button type="button" data-act="show-owner" data-owner="${esc(r.owner ? `is:${r.owner}` : "none")}">
+          <span>${esc(r.owner || "No owner")}</span>
+          <span class="bar"><i style="width:${(r.open / most) * 100}%"></i></span>
+          <span>${r.open} open${r.late ? `, <b class="due late">${r.late} overdue</b>` : ""}</span></button></li>`,
+      )
+      .join("")}</ul></section>`;
+  }
+
+  function calendarView() {
+    const now = today();
+    const [y, m] = month.split("-").map(Number);
+    const title = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    const cells = S.monthDays(month).map((day) => {
+      const date = new Date(...day.split("-").map((n, i) => (i === 1 ? n - 1 : +n)));
+      const tasks = state.tasks.filter((t) => t.due === day);
+      const ends = state.projects.filter((p) => p.due === day);
+      const css = [day.slice(0, 7) === month ? "" : "outside", day === now ? "today" : "", tasks.length + ends.length ? "" : "free"];
+      const spoken = date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+      return `<li class="${css.join(" ")}">
+        <button type="button" class="day" data-act="new-task" data-status="todo" data-due="${day}" aria-label="Add a task due ${esc(spoken)}"><span>${date.getDate()}</span><em>${esc(spoken)}</em></button>
+        ${ends.map((p) => `<a class="event ends" href="#/p/${esc(encodeURIComponent(p.id))}">${esc(p.name)} due</a>`).join("")}
+        ${tasks.map((t) => `<button type="button" class="event ${S.isOverdue(t, now) ? "late" : t.status}" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>`).join("")}</li>`;
+    });
+    const week = S.monthDays(month).slice(0, 7).map((day) =>
+      new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" }));
+    return `<header class="page-head"><h1>${esc(title)}</h1><div class="actions">
+        <button type="button" class="btn quiet" data-act="month" data-step="-1">Previous</button>
+        <button type="button" class="btn quiet" data-act="month" data-step="0">This month</button>
+        <button type="button" class="btn quiet" data-act="month" data-step="1">Next</button></div></header>
+      <p class="hint">Choose a day to add a task on it.</p>
+      <div class="week" aria-hidden="true">${week.map((d) => `<span>${esc(d)}</span>`).join("")}</div>
+      ${[...state.tasks, ...state.projects].some((x) => x.due.startsWith(month)) ? "" : '<p class="blank phone-only">Nothing is due this month.</p>'}
+      <ol class="month">${cells.join("")}</ol>`;
+  }
+
+  /* For the client: no owners, notes, links or priorities. */
+  function reportView(id) {
+    const p = projectOf(id);
+    if (!p) return projectView(id);
+    const tasks = tasksOf(id);
+    const done = S.progress(tasks);
+    const part = (name, keys) => {
+      const rows = tasks.filter((t) => keys.includes(t.status));
+      return rows.length
+        ? `<h2>${name}</h2><ul>${rows.map((t) => `<li><span>${esc(t.title)}</span>${t.due && t.status !== "done" ? `<span>${esc(dateText(t.due))}</span>` : ""}</li>`).join("")}</ul>`
+        : "";
+    };
+    return `<div class="actions no-print"><a class="btn quiet" href="#/p/${esc(encodeURIComponent(id))}">Back to the board</a>
+        <button type="button" class="btn primary" data-act="print">Print or save as PDF</button>
+        <p>Owners, notes, links and priorities are left out.</p></div>
+      <article class="report"><p>Progress report, ${esc(dateText(today()))}</p><h1>${esc(p.name)}</h1>
+        <p class="facts">${[p.client, S.label(S.PHASES, p.phase), p.due && `Due ${dateText(p.due)}`].filter(Boolean).map((f) => `<span>${esc(f)}</span>`).join("")}</p>
+        ${p.about ? `<p class="about">${esc(p.about)}</p>` : ""}
+        <div class="overall">${bar(done)}<span>${done.total ? `${done.done} of ${done.total} done` : "No tasks yet"}</span></div>
+        ${part("Finished", ["done"])}${part("Under way", ["doing", "review"])}${part("Coming up", ["todo"])}
+        <footer>IzipCore</footer></article>`;
   }
 
   function projectCard(p) {
@@ -180,7 +252,8 @@
     return `<header class="page-head"><div><h1>${esc(p.name)}</h1>
         <p class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</p>
         ${p.about ? `<p class="about">${esc(p.about)}</p>` : ""}</div>
-        <div class="actions"><button type="button" class="btn quiet" data-act="edit-project" data-id="${esc(id)}">Edit project</button>
+        <div class="actions"><a class="btn quiet" href="#/r/${esc(encodeURIComponent(id))}">Client report</a>
+        <button type="button" class="btn quiet" data-act="edit-project" data-id="${esc(id)}">Edit project</button>
         <button type="button" class="btn primary" data-act="new-task" data-status="todo">Add a task</button></div></header>
       <div class="overall">${bar(done)}<span>${done.total ? `${done.done} of ${done.total} done` : "No tasks yet"}</span></div>
       <div class="board">${S.STATUSES.map(([key, name]) => {
@@ -198,7 +271,10 @@
       <button type="button" class="task-title" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>
       ${t.notes ? `<p>${esc(t.notes)}</p>` : ""}
       <div class="task-meta">${t.priority === "medium" ? "" : `<span class="chip ${t.priority}">${S.label(S.PRIORITIES, t.priority)}</span>`}
-        ${dueLabel(t)}${t.owner ? `<span class="owner">${esc(t.owner)}</span>` : ""}</div>
+        ${dueLabel(t)}${t.owner ? `<span class="owner">${esc(t.owner)}</span>` : ""}
+        ${t.checklist.length ? `<span class="owner">${t.checklist.filter((i) => i.done).length} of ${t.checklist.length} checked</span>` : ""}
+        ${t.repeat ? `<span class="owner">${S.label(S.REPEATS, t.repeat)}</span>` : ""}
+        ${t.links.map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(new URL(l).hostname)}</a>`).join("")}</div>
       <select data-move="${esc(t.id)}" aria-label="Status of ${esc(t.title)}">${options(S.STATUSES, t.status)}</select>
     </li>`;
   }
@@ -209,6 +285,7 @@
       <div class="filters">
         <label>Search <input type="search" data-filter="query" value="${esc(filters.query)}" placeholder="Task, owner or project" /></label>
         <label>Status <select data-filter="status">${options([["", "Any"], ["open", "Not done"], ...S.STATUSES], filters.status)}</select></label>
+        <label>Owner <select data-filter="owner">${options([["", "Anyone"], ["none", "No owner"], ...S.owners(state).map((o) => [`is:${o}`, o])], filters.owner)}</select></label>
         <label>Priority <select data-filter="priority">${options([["", "Any"], ...S.PRIORITIES], filters.priority)}</select></label>
       </div><div id="results">${results()}</div>`;
   }
@@ -225,8 +302,10 @@
     const mark = el && ["data-move", "data-id", "data-filter"].find((a) => el.hasAttribute(a));
     const again = mark && `[${mark}="${CSS.escape(el.getAttribute(mark))}"]`;
     nav(current);
-    main.innerHTML =
-      current.view === "project" ? projectView(current.id) : current.view === "tasks" ? tasksView() : overview();
+    /* An owner whose last task went away is no longer in the menu, so stop filtering by them. */
+    if (filters.owner.startsWith("is:") && !S.owners(state).includes(filters.owner.slice(3))) filters.owner = "";
+    const views = { project: projectView, report: reportView, tasks: tasksView, calendar: calendarView, overview };
+    main.innerHTML = views[current.view](current.id);
     document.title = `${current.view === "overview" ? "Overview" : $("h1", main).textContent} | IzipCore Project Tracker`;
     if (again) $(again, main)?.focus();
   }
@@ -237,17 +316,43 @@
     const dialog = $(`#${kind}-dialog`);
     const form = $("form", dialog);
     editing = row;
-    if (kind === "project") form.elements.phase.innerHTML = options(S.PHASES);
-    else {
+    if (kind === "project") {
+      form.elements.phase.innerHTML = options(S.PHASES);
+      form.elements.from.innerHTML = options([
+        ["", "An empty board"],
+        ...S.TEMPLATES.map(([key, name]) => [`template:${key}`, `${name} template`]),
+        ...state.projects.map((p) => [`project:${p.id}`, `Copy the tasks of ${p.name}`]),
+      ]);
+      $("#from-field").hidden = Boolean(row.id);
+    } else {
+      form.elements.repeat.innerHTML = options(S.REPEATS);
+      $("#owners").innerHTML = S.owners(state).map((o) => `<option value="${esc(o)}"></option>`).join("");
+      $("#checklist").replaceChildren();
+      for (const item of row.checklist || []) addItem(item);
       form.elements.projectId.innerHTML = options(state.projects.map((p) => [p.id, p.name]));
       form.elements.status.innerHTML = options(S.STATUSES);
       form.elements.priority.innerHTML = options(S.PRIORITIES);
     }
-    for (const field of form.elements) if (field.name) field.value = row[field.name] ?? "";
+    for (const field of form.elements) if (field.name) field.value = field.name === "links" ? (row.links || []).join("\n") : (row[field.name] ?? "");
+    form.elements.links?.setCustomValidity("");
     $("h2", dialog).textContent = `${row.id ? "Edit" : "Add a"} ${kind}`;
     $(".danger", dialog).hidden = !row.id;
     dialog.showModal();
   }
+  function addItem({ text = "", done = false } = {}) {
+    const li = document.createElement("li");
+    li.innerHTML = `<input type="checkbox" aria-label="Checked" /><input type="text" aria-label="Checklist item" maxlength="200" /><button type="button" data-act="remove-item">Remove</button>`;
+    li.children[0].checked = done;
+    li.children[1].value = text;
+    $("#checklist").append(li);
+    return li.children[1];
+  }
+  $("#checklist").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.target.type !== "text") return;
+    event.preventDefault();
+    if (event.target.value.trim()) addItem().focus();
+  });
+  $("#task-form").elements.links.addEventListener("input", (event) => event.target.setCustomValidity(""));
   for (const kind of ["project", "task"]) {
     const form = $(`#${kind}-form`);
     const nameField = kind === "project" ? form.elements.name : form.elements.namedItem("title");
@@ -260,11 +365,32 @@
         return;
       }
       const row = { ...editing, ...Object.fromEntries(new FormData(form)) };
+      if (kind === "task") {
+        row.links = row.links.split("\n").map((l) => l.trim()).filter(Boolean);
+        const bad = row.links.find((l) => !S.validLink(l));
+        if (bad) {
+          form.elements.links.setCustomValidity(`"${bad}" is not a web link. Start it with https://`);
+          form.elements.links.reportValidity();
+          return;
+        }
+        row.checklist = [...$("#checklist").children].map((li) => ({ done: li.children[0].checked, text: li.children[1].value }));
+        form.closest("dialog").close();
+        return commitTask(S.saveTask(state, row));
+      }
       form.closest("dialog").close();
-      if (kind === "task") return commit(S.saveTask(state, row));
-      commit(S.saveProject(state, row));
+      let next = S.saveProject(state, row);
+      if (!row.id) next = S.startFrom(next, next.projects.at(-1).id, row.from);
+      commit(next);
       if (!row.id) location.hash = `#/p/${encodeURIComponent(state.projects.at(-1).id)}`;
     });
+  }
+
+  /* A finished repeating task adds its next one; say so, because it may be out of sight. */
+  function commitTask(next) {
+    const known = new Set(state.tasks.map((t) => t.id));
+    const added = next.tasks.filter((t) => !known.has(t.id)).at(-1);
+    const repeated = added?.repeat && added.status === "todo" && next.tasks.some((t) => t.id !== added.id && t.title === added.title && t.status === "done" && state.tasks.find((o) => o.id === t.id)?.status !== "done");
+    commit(next, repeated ? `Done. The next one is due ${dateText(added.due)}.` : undefined);
   }
 
   /* ---- Actions ---- */
@@ -277,7 +403,7 @@
         return openForm("project", { phase: "active" });
       }
       openForm("task", {
-        projectId: route().id || state.projects[0].id, status: el.dataset.status, priority: "medium",
+        projectId: route().id || state.projects[0].id, status: el.dataset.status, priority: "medium", due: el.dataset.due,
       });
     },
     "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === el.dataset.id)),
@@ -292,6 +418,23 @@
       if (route().id === editing.id) history.replaceState(null, "", "#/");
       commit(next, count ? `Project and ${plural(count, "task")} deleted.` : "Project deleted.");
     },
+    "add-item": () => addItem().focus(),
+    "remove-item": (el) => {
+      el.closest("li").remove();
+      $('[data-act="add-item"]').focus();
+    },
+    "show-owner": (el) => {
+      Object.assign(filters, { query: "", status: "open", priority: "", owner: el.dataset.owner });
+      location.hash = "#/tasks";
+    },
+    month: (el) => {
+      const step = Number(el.dataset.step);
+      const [y, m] = month.split("-").map(Number);
+      month = (step ? S.isoDate(new Date(y, m - 1 + step, 1)) : today()).slice(0, 7);
+      render();
+      $(`[data-act="month"][data-step="${step}"]`).focus();
+    },
+    print: () => window.print(),
     close: (el) => el.closest("dialog").close(),
     example: () => commit(S.example(today()), "Example projects added."),
     export: () => {
@@ -325,7 +468,10 @@
   });
   main.addEventListener("change", (event) => {
     const id = event.target.dataset.move;
-    if (id) commit(S.moveTask(state, id, event.target.value));
+    if (id) commitTask(S.moveTask(state, id, event.target.value));
+  });
+  $("#nav").addEventListener("change", (event) => {
+    if (event.target.value) location.hash = `#/p/${encodeURIComponent(event.target.value)}`;
   });
   main.addEventListener("input", (event) => {
     const name = event.target.dataset.filter;
@@ -366,7 +512,7 @@
     const before = dropPoint(column, event.clientY);
     const id = dragged;
     dragged = null;
-    commit(S.moveTask(state, id, column.dataset.column, before?.dataset.task));
+    commitTask(S.moveTask(state, id, column.dataset.column, before?.dataset.task));
   });
   main.addEventListener("dragend", (event) => {
     dragged = null;

@@ -36,6 +36,7 @@
         <label>Project name <input name="name" required maxlength="120" autocomplete="off" /></label>
         <label>Client <input name="client" maxlength="120" autocomplete="off" /></label>
         <label>What it is <textarea name="about" rows="3" maxlength="1000"></textarea></label>
+        <label id="from-field">Start from <select name="from"></select></label>
         <div class="pair">
           <label>Phase <select name="phase"></select></label>
           <label>Due date <input name="due" type="date" /></label>
@@ -53,13 +54,21 @@
         <h2 id="task-heading"></h2>
         <label>Task <input name="title" required maxlength="200" autocomplete="off" /></label>
         <label>Notes <textarea name="notes" rows="3" maxlength="4000"></textarea></label>
+        <fieldset>
+          <legend>Checklist</legend>
+          <ul id="checklist"></ul>
+          <button type="button" class="add" data-act="add-item">Add an item</button>
+        </fieldset>
         <div class="pair">
           <label>Project <select name="projectId" required></select></label>
-          <label>Owner <input name="owner" maxlength="80" autocomplete="off" /></label>
+          <label>Owner <input name="owner" maxlength="80" autocomplete="off" list="owners" /></label>
           <label>Status <select name="status"></select></label>
           <label>Priority <select name="priority"></select></label>
           <label>Due date <input name="due" type="date" /></label>
+          <label>Repeat <select name="repeat"></select></label>
         </div>
+        <label>Links, one per line <textarea name="links" rows="2" placeholder="https://"></textarea></label>
+        <datalist id="owners"></datalist>
         <div class="dialog-foot">
           <button type="button" class="btn danger" data-act="delete-task">Delete task</button>
           <button type="button" class="btn quiet" data-act="close">Cancel</button>

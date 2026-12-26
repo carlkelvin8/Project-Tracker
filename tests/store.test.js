@@ -72,3 +72,55 @@ test("progress and filters", () => {
   assert.equal(ids(S.filterTasks(s, { query: "site", status: "open" })), "a");
   assert.equal(ids(S.filterTasks(s, { priority: "high" })), "c");
 });
+
+test("repeating tasks add the next one, once", () => {
+  let s = S.saveTask(base(), { id: "r", projectId: "p", title: "Report", due: "2026-03-02", repeat: "weekly", checklist: [{ text: "x", done: true }] });
+  s = S.moveTask(s, "r", "done", undefined, "2026-03-20");
+  assert.equal(s.tasks.length, 5);
+  const next = s.tasks[4];
+  assert.equal(next.due, "2026-03-23");
+  assert.equal(next.status, "todo");
+  assert.equal(next.checklist[0].done, false);
+  s = S.moveTask(S.moveTask(s, "r", "todo"), "r", "done");
+  assert.equal(s.tasks.length, 5);
+});
+
+test("a monthly repeat on the 31st keeps the 31st", () => {
+  let s = S.saveTask(base(), { id: "r", projectId: "p", title: "Bill", due: "2026-12-31", repeat: "monthly" });
+  const dues = [];
+  for (let i = 0; i < 3; i++) {
+    const open = s.tasks.find((t) => t.title === "Bill" && t.status === "todo");
+    s = S.moveTask(s, open.id, "done", undefined, open.due);
+    dues.push(s.tasks.at(-1).due);
+  }
+  assert.deepEqual(dues, ["2027-01-31", "2027-02-28", "2027-03-31"]);
+});
+
+test("links must be web links; old files without the new fields still load", () => {
+  const s = S.saveTask(base(), { projectId: "p", title: "L", links: ["javascript:alert(1)", "https://a.test/x"] });
+  assert.deepEqual(s.tasks.at(-1).links, ["https://a.test/x"]);
+  assert.deepEqual(base().tasks[0].checklist, []);
+});
+
+test("owners: spelling, filter and workload", () => {
+  const s = S.saveTask(base(), { projectId: "p", title: "D", owner: "ana" });
+  assert.deepEqual(S.owners(s), ["Ana"]);
+  assert.equal(S.filterTasks(s, { owner: "is:Ana" }).length, 2);
+  assert.equal(ids(S.filterTasks(s, { owner: "none" })), "ba");
+  assert.deepEqual(S.workload(s.tasks, "2026-02-28")[0], { owner: "Ana", open: 2, late: 1 });
+});
+
+test("starting from a template or another project", () => {
+  let s = S.startFrom(base(), "q", "template:website");
+  assert.equal(s.tasks.length, 9);
+  s = S.startFrom(base(), "q", "project:p");
+  assert.deepEqual(s.tasks.slice(3).map((t) => [t.title, t.status, t.due]), [["A", "todo", ""], ["B", "todo", ""]]);
+  assert.equal(S.startFrom(base(), "q", "").tasks.length, 3);
+});
+
+test("a month page is whole weeks", () => {
+  const days = S.monthDays("2026-12");
+  assert.equal(days[0], "2026-11-29");
+  assert.equal(days.length, 35);
+  assert.equal(S.monthDays("2026-02").length, 28);
+});
