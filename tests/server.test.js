@@ -167,3 +167,37 @@ test("importing adds what is missing and replaces nothing", async (t) => {
   assert.deepEqual([res.data.tasks[0].title, res.data.tasks[0].log.length], ["A", 2]);
   assert.equal((await admin("POST", "/api/import", "nope")).status, 400);
 });
+
+test("comments and changes carry the name of whoever is signed in, not a name the browser sends", async (t) => {
+  const { admin, join } = await start(t);
+  const ben = await join("Ben");
+  await save(admin, withSite);
+  await save(ben, (s) => S.saveTask(s, { ...s.tasks[0], status: "doing", log: [{ at: "2020-01-01", by: "Ana", comment: "From Ben" }] }));
+  const { log } = (await ben("GET", "/api/state")).data.tasks[0];
+  assert.deepEqual(log.map((e) => [e.by, e.comment || e.field, e.mine]), [
+    ["Ana", "created", undefined], ["Ana", "Hi", false], ["Ben", "status", undefined], ["Ben", "From Ben", true],
+  ]);
+});
+
+test("people remove their own comments, and admins any", async (t) => {
+  const { admin, join } = await start(t);
+  const ben = await join("Ben");
+  await save(admin, withSite);
+  const edit = (s) => S.saveTask(s, { ...s.tasks[0], notes: "x", comment: "Mine" });
+  const { data } = await save(ben, edit);
+  const [anas, bens] = data.tasks[0].log.filter((e) => e.comment).map((e) => e.id);
+  const touch = (s) => S.saveTask(s, { ...s.tasks[0], notes: s.tasks[0].notes + "." });
+  assert.equal((await save(ben, touch, { removeComments: [anas] })).status, 403);
+  assert.equal((await save(ben, touch, { removeComments: [bens] })).status, 200);
+  const left = await save(admin, touch, { removeComments: [anas] });
+  assert.equal(left.data.tasks[0].log.filter((e) => e.comment).length, 0);
+});
+
+test("a backup keeps the names in its history", async (t) => {
+  const first = await start(t);
+  await save(first.admin, withSite);
+  const backup = JSON.stringify((await first.admin("GET", "/api/state")).data).replaceAll('"Ana"', '"Cora"');
+  const second = await start(t);
+  const res = await second.admin("POST", "/api/import", backup);
+  assert.deepEqual(res.data.tasks[0].log.map((e) => e.by), ["Cora", "Cora"]);
+});

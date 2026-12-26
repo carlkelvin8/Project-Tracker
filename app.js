@@ -529,7 +529,7 @@
       .map((entry, i) => {
         const when = new Date(entry.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
         return `<li${entry.comment ? ' class="comment"' : ""}><p>${esc(entry.comment || logText(entry))}</p>
-          <div><time datetime="${esc(entry.at)}">${esc(when)}</time>${entry.comment ? `<button type="button" data-act="remove-comment" data-at="${i}">Remove</button>` : ""}</div></li>`;
+          <div><span>${entry.by ? `<b>${esc(entry.by)}</b>, ` : ""}<time datetime="${esc(entry.at)}">${esc(when)}</time></span>${entry.comment && (entry.mine || isAdmin()) ? `<button type="button" data-act="remove-comment" data-at="${i}">Remove</button>` : ""}</div></li>`;
       })
       .reverse()
       .join("");

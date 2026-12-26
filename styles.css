@@ -295,6 +295,7 @@ legend { padding: 0; }
 #log li { padding: 10px 0; border-top: 1px solid var(--line); font-size: 15px; }
 #log p { overflow-wrap: anywhere; white-space: pre-line; }
 #log div { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 14px; }
+#log b { color: var(--navy); }
 #log .comment { margin-bottom: 6px; padding: 10px 14px 4px; border: 0; border-radius: 12px; background: var(--ground); }
 #log button { min-height: 40px; padding: 0 4px; color: var(--bad); font-weight: 700; }
 dialog { width: min(780px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; overflow-y: auto; border: 0; border-radius: 22px; color: inherit; }

@@ -208,11 +208,12 @@ function open(file) {
     const tasks = all("select * from tasks where deleted_at is null order by pos, id").map(toTask);
     const byId = new Map(tasks.map((t) => [t.id, t]));
     for (const e of all(
-      `select l.* from log l join tasks t on t.id = l.task_id
+      `select l.*, coalesce(u.name, l.by_name) as by from log l
+       join tasks t on t.id = l.task_id left join users u on u.id = l.user_id
        where t.deleted_at is null order by l.id`)) {
-      const base = { id: e.id, at: e.at };
+      const base = { id: e.id, at: e.at, by: e.by };
       byId.get(e.task_id).log.push(
-        e.comment ? { ...base, comment: e.comment } : { ...base, field: e.field, from: e.old, to: e.new },
+        e.comment ? { ...base, comment: e.comment, mine: e.user_id === user.id } : { ...base, field: e.field, from: e.old, to: e.new },
       );
     }
     const people = all("select id, name, email, role, active from users order by name collate nocase").map((p) =>
@@ -224,8 +225,9 @@ function open(file) {
   }
 
   function addLog(taskId, userId, entry) {
-    run("insert into log (task_id, at, user_id, comment, field, old, new) values (?, ?, ?, ?, ?, ?, ?)",
-      taskId, entry.at, userId, entry.comment ?? "", entry.field ?? "", entry.from ?? "", entry.to ?? "");
+    /* A name without an account comes from a backup. */
+    run("insert into log (task_id, at, user_id, by_name, comment, field, old, new) values (?, ?, ?, ?, ?, ?, ?, ?)",
+      taskId, entry.at, userId, userId ? "" : (entry.by ?? ""), entry.comment ?? "", entry.field ?? "", entry.from ?? "", entry.to ?? "");
   }
   /* Saving a row needs the version it was based on. A different one means someone else saved in between.
      A deleted row comes back only on purpose: by Undo (restore), or added again from scratch (version 0). */
@@ -276,7 +278,12 @@ function open(file) {
     for (const id of Array.isArray(op.removeComments) ? op.removeComments : []) removeComment(user, t.id, Number(id));
   }
   function removeComment(user, taskId, id) {
-    run("delete from log where id = ? and task_id = ? and comment <> ''", id, taskId);
+    const entry = get("select user_id from log where id = ? and task_id = ? and comment <> ''", id, taskId);
+    if (!entry) return;
+    if (entry.user_id !== user.id && user.role !== "admin") {
+      throw new Refused(403, "You can remove only your own comments.");
+    }
+    run("delete from log where id = ?", id);
   }
   function change(user, ops) {
     if (!Array.isArray(ops)) throw new Refused(400, "That change was not understood.");

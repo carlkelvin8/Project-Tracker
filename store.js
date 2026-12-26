@@ -86,6 +86,7 @@
       .filter((e) => e && !Number.isNaN(Date.parse(e.at)) && (text(e.comment) || [...LOGGED, "created"].includes(e.field)))
       .map((e) => ({
         ...(e.id ? { id: e.id } : {}),
+        ...(text(e.by) ? { by: text(e.by) } : {}),
         at: e.at,
         ...(text(e.comment) ? { comment: text(e.comment) } : { field: e.field, from: text(e.from), to: text(e.to) }),
       }));
