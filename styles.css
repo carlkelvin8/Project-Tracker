@@ -359,7 +359,14 @@ dialog::backdrop { background: rgb(11 16 41 / 0.6); }
 .detail { padding: 16px 28px 0; }
 .detail [role="tabpanel"] { height: 168px; margin: -4px; padding: 4px; overflow-y: auto; }
 .detail textarea { display: block; border-color: var(--line); background: #f6f8fd; }
-#panel-notes textarea, #panel-links textarea { height: 100%; resize: none; }
+#panel-notes textarea { height: 100%; resize: none; }
+#panel-links .btn { width: 100%; margin-bottom: 10px; box-shadow: none; border: 1.5px dashed var(--edge); text-align: center; }
+#panel-links .btn:hover { transform: none; }
+#files li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 0 8px; }
+#files div { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+#files a { color: var(--accent); font-weight: 700; }
+#files p { color: var(--muted); font-size: 14px; }
+#files button { min-height: 40px; padding: 0 4px; color: var(--bad); font-size: 15px; font-weight: 700; }
 .dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; padding: 16px 28px 22px; }
 .dialog-foot .danger { margin-right: auto; margin-left: -8px; }
 #toast { position: fixed; z-index: 5; bottom: 20px; left: 50%; display: flex; align-items: center; gap: 16px; width: max-content; max-width: calc(100vw - 32px); padding: 8px 20px; border-radius: 14px; background: var(--navy); color: #fff; font-weight: 600; transform: translateX(-50%); }
@@ -403,8 +410,8 @@ dialog::backdrop { background: rgb(11 16 41 / 0.6); }
   .specs > .wide, #task-dialog .specs > :first-child, #task-dialog .specs > :last-child { grid-column: 1 / -1; }
   #project-dialog .specs > :not(.wide) { grid-column: span 1; }
   .track label { font-size: 14px; }
-  .tabs { padding: 6px 8px 0; }
-  .tabs button { padding: 0 8px; }
+  .tabs { justify-content: space-between; gap: 0; padding: 6px 10px 0; }
+  .tabs button { padding: 0 5px; font-size: 14px; white-space: nowrap; }
   .detail { padding: 14px 20px 0; }
   .dialog-foot { gap: 8px; padding: 14px 20px 18px; }
   .dialog-foot .btn { padding: 0 14px; }

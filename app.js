@@ -276,7 +276,7 @@
     };
     return `<div class="actions no-print"><a class="btn quiet" href="#/p/${esc(encodeURIComponent(id))}">Back to the board</a>
         <button type="button" class="btn primary" data-act="print">Print or save as PDF</button>
-        <p>Owners, notes, comments, links and priorities are left out.</p></div>
+        <p>Owners, notes, comments, files, links and priorities are left out.</p></div>
       <article class="report"><p>Progress report, ${esc(dateText(today()))}</p><h1>${esc(p.name)}</h1>
         <p class="facts">${[p.client, S.label(S.PHASES, p.phase), p.due && `Due ${dateText(p.due)}`].filter(Boolean).map((f) => `<span>${esc(f)}</span>`).join("")}</p>
         ${p.about ? `<p class="about">${esc(p.about)}</p>` : ""}
@@ -332,6 +332,7 @@
         ${dueLabel(t)}${t.owner ? `<span class="owner">${esc(t.owner)}</span>` : ""}
         ${t.checklist.length ? `<span class="owner">${t.checklist.filter((i) => i.done).length} of ${t.checklist.length} checked</span>` : ""}
         ${t.log.some((e) => e.comment) ? `<span class="owner">${plural(t.log.filter((e) => e.comment).length, "comment")}</span>` : ""}
+        ${t.files.length ? `<span class="owner">${plural(t.files.length, "file")}</span>` : ""}
         ${t.repeat ? `<span class="owner">${S.label(S.REPEATS, t.repeat)}</span>` : ""}
         ${t.links.map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(new URL(l).hostname)}</a>`).join("")}</div>
       <select data-move="${esc(t.id)}" aria-label="Status of ${esc(t.title)}">${options(S.STATUSES, t.status)}</select>
@@ -469,7 +470,7 @@
     const comments = (editing.log || []).filter((e) => e.comment).length;
     $("#tab-checklist small").textContent = items.length
       ? `${items.filter((li) => li.children[0].checked).length}/${items.length}` : "";
-    $("#tab-links small").textContent = links || "";
+    $("#tab-links small").textContent = links + shownFiles().length || "";
     $("#tab-activity small").textContent = comments || "";
   }
   $("#task-form").addEventListener("input", countTabs);
@@ -510,15 +511,60 @@
     $(".danger", dialog).hidden = !row.id || (kind === "project" && !isAdmin());
     $(".form-error", dialog).textContent = "";
     removed = [];
+    newFiles = [];
+    goneFiles = [];
+    if (kind === "task") showFiles();
     dialog.showModal();
     /* Browsers may scroll a long name to its end; start at the beginning. */
     $(".name", dialog).setSelectionRange(0, 0);
     $(".name", dialog).scrollLeft = 0;
   }
+  /* ---- Files. Like the rest of the form, they are added and removed when the task is saved. ---- */
+  const FILE_LIMIT = 10 * 1024 * 1024;
+  let newFiles = [];
+  let goneFiles = [];
+  const shownFiles = () => [...(editing.files || []).filter((f) => !goneFiles.includes(f.id)), ...newFiles];
+  const sizeText = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
+  function showFiles() {
+    $("#files").innerHTML = shownFiles()
+      .map((f) => {
+        const waiting = f instanceof File;
+        const name = waiting ? `<b>${esc(f.name)}</b>` : `<a href="/api/files/${f.id}" ${/\.(png|jpe?g|gif|webp)$/i.test(f.name) ? 'target="_blank" rel="noopener"' : "download"}>${esc(f.name)}</a>`;
+        const remove = waiting || f.mine || isAdmin()
+          ? `<button type="button" data-act="remove-file" ${waiting ? `data-new="${newFiles.indexOf(f)}"` : `data-id="${f.id}"`} aria-label="Remove ${esc(f.name)}">Remove</button>` : "";
+        return `<li><div>${name}<p>${sizeText(f.size)}, ${waiting ? "added when you save" : esc(f.by)}</p></div>${remove}</li>`;
+      })
+      .join("");
+  }
+  $("#new-files").addEventListener("change", (event) => {
+    const picked = [...event.target.files];
+    event.target.value = "";
+    const big = picked.filter((f) => f.size > FILE_LIMIT).map((f) => f.name);
+    newFiles.push(...picked.filter((f) => f.size <= FILE_LIMIT));
+    $("#task-form .form-error").textContent = big.length ? `Over 10 MB, so not added: ${big.join(", ")}.` : "";
+    showFiles();
+    countTabs();
+  });
+  /* Returns what went wrong, if anything. What was not sent stays in the form for another try. */
+  async function sendFiles(taskId) {
+    for (const id of [...goneFiles]) {
+      const res = await api("DELETE", `/api/files/${id}`);
+      if (!res.ok) return res.error;
+      goneFiles = goneFiles.filter((gone) => gone !== id);
+    }
+    for (const file of [...newFiles]) {
+      const res = await api("POST", `/api/tasks/${encodeURIComponent(taskId)}/files?name=${encodeURIComponent(file.name)}`, file);
+      if (!res.ok) return `The task is saved, but "${file.name}" was not added. ${res.error}`;
+      newFiles = newFiles.filter((f) => f !== file);
+    }
+    return "";
+  }
+
   let removed = []; /* Comments taken off in the open form */
   const FIELDS = { title: "Name", projectId: "Project", status: "Status", owner: "Owner", priority: "Priority", due: "Due date", repeat: "Repeat" };
   function logText({ field, from, to }) {
     if (field === "created") return "Task added";
+    if (field === "file") return to ? `File added: ${to}` : `File removed: ${from}`;
     const pairs = { status: S.STATUSES, priority: S.PRIORITIES, repeat: S.REPEATS }[field];
     const show = (value) => (pairs ? S.label(pairs, value) : value ? (field === "due" ? dateText(value) : value) : "none");
     return `${FIELDS[field]} changed from ${show(from)} to ${show(to)}`;
@@ -570,7 +616,23 @@
           return;
         }
         row.checklist = [...$("#checklist").children].map((li) => ({ done: li.children[0].checked, text: li.children[1].value }));
-        const res = await sending(form, () => commit((now) => S.saveTask(now, row), repeatMessage, { quiet: true, removeComments: removed }));
+        row.id = editing.id || S.newId();
+        const res = await sending(form, async () => {
+          const saved = await commit((now) => S.saveTask(now, row), repeatMessage, { quiet: true, removeComments: removed });
+          if (!saved.ok || !(newFiles.length + goneFiles.length)) return saved;
+          const error = await sendFiles(row.id);
+          await inTurn(load);
+          if (!error) return saved;
+          /* The task itself went through, so saving again must not repeat the comment. */
+          editing = state.tasks.find((t) => t.id === row.id) ?? editing;
+          form.elements.comment.value = "";
+          removed = [];
+          showLog();
+          showFiles();
+          countTabs();
+          showTab("links");
+          return { ok: false, error };
+        });
         return settle(form, res);
       }
       const id = row.id || S.newId();
@@ -707,6 +769,14 @@
       showLog();
       countTabs();
       $("#task-form").elements.comment.focus();
+    },
+    "add-files": () => $("#new-files").click(),
+    "remove-file": (el) => {
+      if (el.dataset.new) newFiles.splice(Number(el.dataset.new), 1);
+      else goneFiles.push(Number(el.dataset.id));
+      showFiles();
+      countTabs();
+      $('[data-act="add-files"]').focus();
     },
     "show-owner": (el) => {
       Object.assign(filters, { query: "", status: "open", priority: "", owner: el.dataset.owner });

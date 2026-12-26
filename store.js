@@ -83,7 +83,7 @@
   const LOGGED = ["title", "projectId", "status", "owner", "priority", "due", "repeat"];
   function cleanLog(log) {
     return list(log)
-      .filter((e) => e && !Number.isNaN(Date.parse(e.at)) && (text(e.comment) || [...LOGGED, "created"].includes(e.field)))
+      .filter((e) => e && !Number.isNaN(Date.parse(e.at)) && (text(e.comment) || [...LOGGED, "created", "file"].includes(e.field)))
       .map((e) => ({
         ...(e.id ? { id: e.id } : {}),
         ...(text(e.by) ? { by: text(e.by) } : {}),
@@ -232,7 +232,7 @@
         if (places[i] <= low || places[i] >= high) crowded = true;
       }
     });
-    const op = (type, { log, restore, ...row }) => ({ type, row, ...(restore ? { restore } : {}) });
+    const op = (type, { log, files, restore, ...row }) => ({ type, row, ...(restore ? { restore } : {}) });
     return [
       ...next.projects.filter((p) => !same(p)).map((p) => op("project", p)),
       ...next.tasks.flatMap((t, i) => {

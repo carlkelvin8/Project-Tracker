@@ -75,7 +75,7 @@
         <div class="tabs" role="tablist" aria-label="Task details">
           <button type="button" role="tab" id="tab-notes" aria-controls="panel-notes" data-act="tab">Notes</button>
           <button type="button" role="tab" id="tab-checklist" aria-controls="panel-checklist" data-act="tab">Checklist <small></small></button>
-          <button type="button" role="tab" id="tab-links" aria-controls="panel-links" data-act="tab">Links <small></small></button>
+          <button type="button" role="tab" id="tab-links" aria-controls="panel-links" data-act="tab">Files &amp; links <small></small></button>
           <button type="button" role="tab" id="tab-activity" aria-controls="panel-activity" data-act="tab">Activity <small></small></button>
         </div>
         <div class="detail">
@@ -87,7 +87,10 @@
             <button type="button" class="add" data-act="add-item">Add an item</button>
           </div>
           <div role="tabpanel" id="panel-links" aria-labelledby="tab-links">
-            <textarea name="links" aria-label="Links, one per line" placeholder="https://  (one link per line)"></textarea>
+            <ul id="files" aria-label="Files"></ul>
+            <button type="button" class="btn quiet" data-act="add-files">Add files, up to 10 MB each</button>
+            <input type="file" id="new-files" multiple hidden />
+            <textarea name="links" rows="2" aria-label="Links, one per line" placeholder="https://  (one link per line)"></textarea>
           </div>
           <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity">
             <textarea name="comment" rows="1" maxlength="4000" aria-label="Add a comment" placeholder="Add a comment. It is saved with the task."></textarea>

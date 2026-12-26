@@ -13,6 +13,9 @@ const TYPES = {
 /* Only these are public. The database and the server's own code are not. */
 const PUBLIC = /^\/(index\.html|app\.js|store\.js|styles\.css|assets\/(fonts\/|izi\/)?[\w-]+\.(svg|webp|woff2))$/;
 const MB = 1024 * 1024;
+const FILE_LIMIT = 10 * MB;
+/* Pictures open in the browser. Everything else downloads, so an uploaded web page can never run here. */
+const PICTURES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 
 function createApp({ file, setupCode }) {
   const db = open(file);
@@ -127,6 +130,27 @@ function createApp({ file, setupCode }) {
     }
     if (route === "POST /api/people") {
       send(res, 200, await db.addPerson(user, await json(req)));
+      return tellEveryone();
+    }
+    const upload = /^POST \/api\/tasks\/([\w-]+)\/files$/.exec(route);
+    if (upload) {
+      db.addFile(user, upload[1], url.searchParams.get("name") ?? "", await body(req, FILE_LIMIT));
+      send(res, 200, {});
+      return tellEveryone();
+    }
+    const file = /^(GET|DELETE) \/api\/files\/(\d+)$/.exec(route);
+    if (file?.[1] === "GET") {
+      const { name, data } = db.readFile(Number(file[2]));
+      const picture = PICTURES[path.extname(name).toLowerCase()];
+      res.writeHead(200, {
+        "Content-Type": picture ?? "application/octet-stream", "Content-Length": data.length, "Cache-Control": "private, no-store",
+        "Content-Disposition": `${picture ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
+      });
+      return res.end(data);
+    }
+    if (file) {
+      db.removeFile(user, Number(file[2]));
+      send(res, 200, {});
       return tellEveryone();
     }
     const person = /^PATCH \/api\/people\/(\d+)$/.exec(route);

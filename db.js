@@ -55,6 +55,14 @@ const SCHEMA = `
     old text not null default '', new text not null default ''
   );
   create index if not exists log_task on log(task_id);
+  create table if not exists files (
+    id integer primary key,
+    task_id text not null references tasks(id),
+    name text not null, size integer not null, at text not null,
+    user_id integer not null references users(id),
+    data blob not null
+  );
+  create index if not exists files_task on files(task_id);
 `;
 
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
@@ -117,6 +125,7 @@ function open(file) {
   together(() => {
     const before = daysFromNow(-KEEP_DELETED_DAYS);
     run("delete from log where task_id in (select id from tasks where deleted_at < ?)", before);
+    run("delete from files where task_id in (select id from tasks where deleted_at < ?)", before);
     run("delete from tasks where deleted_at < ?", before);
     run("delete from projects where deleted_at < ? and id not in (select project_id from tasks)", before);
     run("delete from sessions where expires < ?", now());
@@ -202,7 +211,7 @@ function open(file) {
 
   /* ---- Projects and tasks ---- */
   const toTask = ({ project_id, links, checklist, deleted_at, ...row }) => ({
-    ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), log: [],
+    ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), log: [], files: [],
   });
   function state(user) {
     const tasks = all("select * from tasks where deleted_at is null order by pos, id").map(toTask);
@@ -215,6 +224,12 @@ function open(file) {
       byId.get(e.task_id).log.push(
         e.comment ? { ...base, comment: e.comment, mine: e.user_id === user.id } : { ...base, field: e.field, from: e.old, to: e.new },
       );
+    }
+    for (const f of all(
+      `select f.id, f.task_id, f.name, f.size, f.user_id, u.name as by from files f
+       join tasks t on t.id = f.task_id join users u on u.id = f.user_id
+       where t.deleted_at is null order by f.id`)) {
+      byId.get(f.task_id).files.push({ id: f.id, name: f.name, size: f.size, by: f.by, mine: f.user_id === user.id });
     }
     const people = all("select id, name, email, role, active from users order by name collate nocase").map((p) =>
       user.role === "admin" ? { ...p, active: p.active === 1 } : { id: p.id, name: p.name, active: p.active === 1 });
@@ -303,6 +318,36 @@ function open(file) {
     rev += 1;
   }
 
+  /* ---- Files ---- */
+  const liveTask = (id) => {
+    if (!get("select 1 from tasks where id = ? and deleted_at is null", id)) throw new Refused(404, "Someone deleted this task in the meantime.");
+  };
+  function addFile(user, taskId, name, data) {
+    liveTask(taskId);
+    /* Keep the last part of a path, without control characters. */
+    const clean = text(String(name).split(/[\\/]/).pop().replace(/\p{C}/gu, ""), 200, "That file needs a name of at most 200 characters.");
+    together(() => {
+      run("insert into files (task_id, name, size, at, user_id, data) values (?, ?, ?, ?, ?, ?)", taskId, clean, data.length, now(), user.id, data);
+      addLog(taskId, user.id, { at: now(), field: "file", to: clean });
+    });
+    rev += 1;
+  }
+  function readFile(id) {
+    const file = get("select f.name, f.data from files f join tasks t on t.id = f.task_id where f.id = ? and t.deleted_at is null", id);
+    if (!file) throw new Refused(404, "That file is not here any more.");
+    return file;
+  }
+  function removeFile(user, id) {
+    const file = get("select task_id, name, user_id from files where id = ?", id);
+    if (!file) return;
+    if (file.user_id !== user.id && user.role !== "admin") throw new Refused(403, "You can remove only the files you added.");
+    together(() => {
+      run("delete from files where id = ?", id);
+      addLog(file.task_id, user.id, { at: now(), field: "file", from: file.name });
+    });
+    rev += 1;
+  }
+
   /* Adds what a backup has and the tracker does not. Nothing already here is replaced. */
   function importBackup(user, json) {
     adminOnly(user);
@@ -338,7 +383,7 @@ function open(file) {
 
   return {
     isEmpty, setup, login, logout, userOf, changePassword, addPerson, changePerson,
-    state, change, importBackup, rev: () => rev, close: () => db.close(),
+    state, change, importBackup, addFile, readFile, removeFile, rev: () => rev, close: () => db.close(),
   };
 }
 

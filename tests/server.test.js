@@ -201,3 +201,43 @@ test("a backup keeps the names in its history", async (t) => {
   const res = await second.admin("POST", "/api/import", backup);
   assert.deepEqual(res.data.tasks[0].log.map((e) => e.by), ["Cora", "Cora"]);
 });
+
+test("files: added, read back, listed, and removed by the right people", async (t) => {
+  const { admin, join, client } = await start(t);
+  const ben = await join("Ben");
+  await save(admin, withSite);
+  const bytes = new Uint8Array([0, 255, 1, 2]);
+  assert.equal((await admin("POST", `/api/tasks/a/files?name=${encodeURIComponent("../año (1).PNG")}`, bytes)).status, 200);
+  const [file] = (await ben("GET", "/api/state")).data.tasks[0].files;
+  assert.deepEqual(file, { id: 1, name: "año (1).PNG", size: 4, by: "Ana", mine: false });
+  const res = await ben("GET", "/api/files/1");
+  assert.equal(res.headers.get("content-type"), "image/png");
+  assert.equal(res.headers.get("content-length"), "4");
+  assert.equal((await client()("GET", "/api/files/1")).status, 401);
+  assert.equal((await ben("DELETE", "/api/files/1")).status, 403);
+  assert.equal((await admin("DELETE", "/api/files/1")).status, 200);
+  assert.equal((await ben("GET", "/api/files/1")).status, 404);
+  const { log } = (await ben("GET", "/api/state")).data.tasks[0];
+  assert.deepEqual(log.slice(-2).map((e) => [e.field, e.from, e.to]), [["file", "", "año (1).PNG"], ["file", "año (1).PNG", ""]]);
+});
+
+test("an uploaded web page downloads and does not open", async (t) => {
+  const { admin } = await start(t);
+  await save(admin, withSite);
+  await admin("POST", "/api/tasks/a/files?name=x.html", "<script>alert(1)</script>");
+  const { headers } = await admin("GET", "/api/files/1");
+  assert.equal(headers.get("content-type"), "application/octet-stream");
+  assert.match(headers.get("content-disposition"), /^attachment/);
+});
+
+test("files over the limit are refused, and Undo keeps a deleted task's files", async (t) => {
+  const { admin } = await start(t);
+  await save(admin, withSite);
+  assert.equal((await admin("POST", "/api/tasks/a/files?name=big", new Uint8Array(10 * 1024 * 1024 + 1))).status, 413);
+  await admin("POST", "/api/tasks/a/files?name=ok.txt", "hello");
+  const gone = await save(admin, (s) => S.removeTask(s, "a"));
+  assert.equal((await admin("GET", "/api/files/1")).status, 404);
+  assert.equal((await admin("POST", "/api/tasks/a/files?name=late", "x")).status, 404);
+  const back = await save(admin, (s) => S.revert(s, gone.before, gone.next));
+  assert.equal(back.data.tasks[0].files.length, 1);
+});
