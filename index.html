@@ -68,6 +68,11 @@
           <label>Repeat <select name="repeat"></select></label>
         </div>
         <label>Links, one per line <textarea name="links" rows="2" placeholder="https://"></textarea></label>
+        <label>Add a comment <textarea name="comment" rows="2" maxlength="4000"></textarea></label>
+        <section id="log-section" aria-labelledby="log-heading">
+          <h3 id="log-heading">Comments and history</h3>
+          <ol id="log"></ol>
+        </section>
         <datalist id="owners"></datalist>
         <div class="dialog-foot">
           <button type="button" class="btn danger" data-act="delete-task">Delete task</button>

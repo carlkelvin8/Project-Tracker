@@ -218,7 +218,7 @@
     };
     return `<div class="actions no-print"><a class="btn quiet" href="#/p/${esc(encodeURIComponent(id))}">Back to the board</a>
         <button type="button" class="btn primary" data-act="print">Print or save as PDF</button>
-        <p>Owners, notes, links and priorities are left out.</p></div>
+        <p>Owners, notes, comments, links and priorities are left out.</p></div>
       <article class="report"><p>Progress report, ${esc(dateText(today()))}</p><h1>${esc(p.name)}</h1>
         <p class="facts">${[p.client, S.label(S.PHASES, p.phase), p.due && `Due ${dateText(p.due)}`].filter(Boolean).map((f) => `<span>${esc(f)}</span>`).join("")}</p>
         ${p.about ? `<p class="about">${esc(p.about)}</p>` : ""}
@@ -273,6 +273,7 @@
       <div class="task-meta">${t.priority === "medium" ? "" : `<span class="chip ${t.priority}">${S.label(S.PRIORITIES, t.priority)}</span>`}
         ${dueLabel(t)}${t.owner ? `<span class="owner">${esc(t.owner)}</span>` : ""}
         ${t.checklist.length ? `<span class="owner">${t.checklist.filter((i) => i.done).length} of ${t.checklist.length} checked</span>` : ""}
+        ${t.log.some((e) => e.comment) ? `<span class="owner">${plural(t.log.filter((e) => e.comment).length, "comment")}</span>` : ""}
         ${t.repeat ? `<span class="owner">${S.label(S.REPEATS, t.repeat)}</span>` : ""}
         ${t.links.map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(new URL(l).hostname)}</a>`).join("")}</div>
       <select data-move="${esc(t.id)}" aria-label="Status of ${esc(t.title)}">${options(S.STATUSES, t.status)}</select>
@@ -329,6 +330,7 @@
       $("#owners").innerHTML = S.owners(state).map((o) => `<option value="${esc(o)}"></option>`).join("");
       $("#checklist").replaceChildren();
       for (const item of row.checklist || []) addItem(item);
+      showLog();
       form.elements.projectId.innerHTML = options(state.projects.map((p) => [p.id, p.name]));
       form.elements.status.innerHTML = options(S.STATUSES);
       form.elements.priority.innerHTML = options(S.PRIORITIES);
@@ -338,6 +340,25 @@
     $("h2", dialog).textContent = `${row.id ? "Edit" : "Add a"} ${kind}`;
     $(".danger", dialog).hidden = !row.id;
     dialog.showModal();
+  }
+  const FIELDS = { title: "Name", projectId: "Project", status: "Status", owner: "Owner", priority: "Priority", due: "Due date", repeat: "Repeat" };
+  function logText({ field, from, to }) {
+    if (field === "created") return "Task added";
+    const pairs = { status: S.STATUSES, priority: S.PRIORITIES, repeat: S.REPEATS }[field];
+    const show = (value) => (pairs ? S.label(pairs, value) : value ? (field === "due" ? dateText(value) : value) : "none");
+    return `${FIELDS[field]} changed from ${show(from)} to ${show(to)}`;
+  }
+  function showLog() {
+    const log = editing.log || [];
+    $("#log-section").hidden = !log.length;
+    $("#log").innerHTML = log
+      .map((entry, i) => {
+        const when = new Date(entry.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+        return `<li${entry.comment ? ' class="comment"' : ""}><p>${esc(entry.comment || logText(entry))}</p>
+          <div><time datetime="${esc(entry.at)}">${esc(when)}</time>${entry.comment ? `<button type="button" data-act="remove-comment" data-at="${i}">Remove</button>` : ""}</div></li>`;
+      })
+      .reverse()
+      .join("");
   }
   function addItem({ text = "", done = false } = {}) {
     const li = document.createElement("li");
@@ -422,6 +443,12 @@
     "remove-item": (el) => {
       el.closest("li").remove();
       $('[data-act="add-item"]').focus();
+    },
+    /* Takes effect when the task is saved, like every other change in the form. */
+    "remove-comment": (el) => {
+      editing = { ...editing, log: editing.log.filter((_, i) => i !== Number(el.dataset.at)) };
+      showLog();
+      $("#task-form").elements.comment.focus();
     },
     "show-owner": (el) => {
       Object.assign(filters, { query: "", status: "open", priority: "", owner: el.dataset.owner });

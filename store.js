@@ -79,6 +79,28 @@
   }
   const list = (value) => (Array.isArray(value) ? value : []);
 
+  /* A task's log holds comments, { at, comment }, and changes, { at, field, from, to }. Oldest first. */
+  const LOGGED = ["title", "projectId", "status", "owner", "priority", "due", "repeat"];
+  function cleanLog(log) {
+    return list(log)
+      .filter((e) => e && !Number.isNaN(Date.parse(e.at)) && (text(e.comment) || [...LOGGED, "created"].includes(e.field)))
+      .map((e) =>
+        text(e.comment)
+          ? { at: e.at, comment: text(e.comment) }
+          : { at: e.at, field: e.field, from: text(e.from), to: text(e.to) },
+      );
+  }
+  function changes(state, old, task) {
+    const at = new Date().toISOString();
+    if (!old) return [{ at, field: "created", from: "", to: "" }];
+    /* Keep the project's name, not its id: the project may be gone when someone reads this. */
+    const shown = (field, value) =>
+      field === "projectId" ? (state.projects.find((p) => p.id === value)?.name ?? "") : value;
+    return LOGGED.filter((field) => old[field] !== task[field]).map((field) => ({
+      at, field, from: shown(field, old[field]), to: shown(field, task[field]),
+    }));
+  }
+
   function cleanProject(p) {
     return {
       id: text(p.id) || newId(),
@@ -105,6 +127,7 @@
       checklist: list(t.checklist)
         .map((item) => ({ text: text(item?.text), done: item?.done === true }))
         .filter((item) => item.text),
+      log: cleanLog(t.log),
     };
   }
 
@@ -134,6 +157,8 @@
     const task = cleanTask(t);
     const others = state.tasks.filter((x) => x.id !== task.id);
     task.owner = sameOwner({ tasks: others }, task.owner);
+    task.log = [...task.log, ...changes(state, state.tasks.find((x) => x.id === task.id), task)];
+    if (text(t.comment)) task.log.push({ at: new Date().toISOString(), comment: text(t.comment) });
     return repeatDone(state, { ...state, tasks: upsert(state.tasks, task) }, task.id, today);
   }
   /* When a repeating task becomes done, adds the next one. The finished one stops repeating,
@@ -148,6 +173,7 @@
       id: newId(),
       status: "todo",
       checklist: task.checklist.map((item) => ({ ...item, done: false })),
+      log: changes(after),
     };
     return { ...after, tasks: [...upsert(after.tasks, { ...task, repeat: "" }), next] };
   }
@@ -159,7 +185,7 @@
       : state.tasks
           .filter((t) => from === `project:${t.projectId}`)
           .map((t) => ({ ...t, due: "", anchor: 0, status: "todo", checklist: t.checklist.map((i) => ({ ...i, done: false })) }));
-    const added = rows.map((row) => cleanTask({ ...row, id: "", projectId }));
+    const added = rows.map((row) => ({ ...cleanTask({ ...row, id: "", projectId }), log: changes(state) }));
     return { ...state, tasks: [...state.tasks, ...added] };
   }
   const removeTask = (state, id) => ({ ...state, tasks: state.tasks.filter((t) => t.id !== id) });
@@ -175,7 +201,7 @@
     if (!task || beforeId === id || !keys(STATUSES).includes(status)) return state;
     const tasks = state.tasks.filter((t) => t.id !== id);
     const at = beforeId ? tasks.findIndex((t) => t.id === beforeId) : -1;
-    tasks.splice(at < 0 ? tasks.length : at, 0, { ...task, status });
+    tasks.splice(at < 0 ? tasks.length : at, 0, { ...task, status, log: [...task.log, ...changes(state, task, { ...task, status })] });
     return repeatDone(state, { ...state, tasks }, id, today);
   }
 

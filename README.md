@@ -8,8 +8,9 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Calendar**: due dates by month; choose a day to add a task on it
 - **Who has what**: open and overdue tasks for each owner
 - **Tasks** can have a checklist, web links, and a daily, weekly or monthly repeat. Finishing a repeating task adds the next one
+- **Comments and history** on each task: dated comments, and a record of changes to its status, owner, dates and more. There are no accounts yet, so it does not say who
 - **Templates**: start a project from a built-in one, or copy the tasks of any project
-- **Client report** for each project, to print or save as PDF. It leaves out owners, notes, links and priorities
+- **Client report** for each project, to print or save as PDF. It leaves out owners, notes, comments, links and priorities
 - Undo after deleting, plus backup export and import
 
 ## Run it

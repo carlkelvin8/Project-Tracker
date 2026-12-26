@@ -124,3 +124,27 @@ test("a month page is whole weeks", () => {
   assert.equal(days.length, 35);
   assert.equal(S.monthDays("2026-02").length, 28);
 });
+
+test("the log records changes and comments, and survives a backup", () => {
+  let s = S.saveTask(base(), { id: "n", projectId: "p", title: "N", comment: " Hello " });
+  s = S.moveTask(s, "n", "doing");
+  s = S.moveTask(s, "n", "doing", "a");
+  s = S.saveTask(s, { ...s.tasks.find((t) => t.id === "n"), projectId: "q" });
+  const log = S.parse(JSON.stringify(s)).tasks.find((t) => t.id === "n").log;
+  assert.deepEqual(log.map((e) => e.comment || [e.field, e.from, e.to].join()), [
+    "created,,", "Hello", "status,todo,doing", "projectId,Site,App",
+  ]);
+});
+
+test("the next repeat and copied tasks start with a clean log", () => {
+  let s = S.saveTask(base(), { id: "r", projectId: "p", title: "R", repeat: "daily", comment: "old" });
+  s = S.moveTask(s, "r", "done");
+  assert.deepEqual(s.tasks.at(-1).log.map((e) => e.field), ["created"]);
+  s = S.startFrom(s, "q", "project:p");
+  assert.deepEqual(s.tasks.at(-1).log.map((e) => e.field), ["created"]);
+});
+
+test("a broken log entry is dropped", () => {
+  const s = S.saveTask(base(), { projectId: "p", title: "X", log: [null, { at: "nope", comment: "x" }, { at: "2026-01-01T00:00:00Z", field: "bogus" }] });
+  assert.equal(s.tasks.at(-1).log.length, 1);
+});
