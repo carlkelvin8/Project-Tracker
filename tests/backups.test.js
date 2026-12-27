@@ -127,7 +127,7 @@ test("the restore command refuses while the tracker runs, then replaces everythi
     server.close(done);
     server.closeAllConnections();
   });
-  const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "server.js", "restore", full], {
+  const run = spawnSync(process.execPath, ["start.js", "restore", full], {
     cwd: path.join(__dirname, ".."), env: { ...process.env, DB_FILE: places.file }, encoding: "utf8",
   });
   assert.equal(run.status, 0, run.stderr);

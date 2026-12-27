@@ -58,7 +58,8 @@ function inspect(file) {
 function createBackups({ db, dir, file }) {
   let problem = "";
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    /* Only the last folder is made: if the ones above it are missing, a drive is probably unplugged. */
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir);
     for (const name of fs.readdirSync(dir)) {
       if (NAME.test(name.replace(/\.partial(-\w+)?$/, "")) && name.includes(".partial")) fs.rmSync(path.join(dir, name));
     }
@@ -122,6 +123,8 @@ function createBackups({ db, dir, file }) {
     return NAME.test(name) && fs.existsSync(full) ? full : undefined;
   };
   function sameDisk() {
+    /* A synced folder may be on this disk, but there is another copy online. */
+    if (/onedrive|dropbox|google ?drive|my drive|cloudstorage/i.test(dir)) return false;
     try {
       return fs.statSync(dir).dev === fs.statSync(file).dev;
     } catch {

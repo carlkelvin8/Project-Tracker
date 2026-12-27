@@ -254,14 +254,15 @@ function createApp({ file, setupCode, backupDir }) {
   return { server, db, backups };
 }
 
-if (require.main === module) {
+/* Run by start.js. */
+function main([command, argument]) {
   const file = process.env.DB_FILE || path.join(__dirname, "data", "tracker.db");
   const backupDir = process.env.BACKUP_DIR || path.join(path.dirname(file), "backups");
   process.umask(0o077); /* The data and its backups are for this account on the computer only. */
-  if (process.argv[2] === "restore") {
+  if (command === "restore") {
     try {
-      if (!process.argv[3]) throw new Error("Say which backup: npm run restore -- data/backups/NAME.db");
-      const { projects, tasks, aside } = replaceDatabase(file, process.argv[3]);
+      if (!argument) throw new Error("Say which backup: npm run restore -- data/backups/NAME.db");
+      const { projects, tasks, aside } = replaceDatabase(file, argument);
       console.log(`Restored ${projects} projects and ${tasks} tasks, and the accounts as they were then.`);
       if (aside) console.log(`What was there before is kept at ${aside}`);
       process.exit(0);
@@ -290,4 +291,4 @@ if (require.main === module) {
   process.on("SIGTERM", stop);
 }
 
-module.exports = { createApp };
+module.exports = { createApp, main };

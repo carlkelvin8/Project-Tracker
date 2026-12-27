@@ -5,8 +5,9 @@
   "description": "Track projects, tasks and due dates.",
   "engines": { "node": ">=22.16" },
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning server.js",
-    "restore": "node --disable-warning=ExperimentalWarning server.js restore",
+    "start": "node start.js",
+    "setup": "node start.js setup",
+    "restore": "node start.js restore",
     "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js"
   }
 }

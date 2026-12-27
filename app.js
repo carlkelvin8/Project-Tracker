@@ -386,7 +386,7 @@
         <p class="about">${!backupInfo ? "Loading" : last ? `Last one ${esc(whenText(last.at))}. Each is checked after it is made.` : "None yet."}</p></div>
         <div class="actions"><button type="button" class="btn primary" data-act="backup-now">Back up now</button></div></header>
       ${problemNote()}
-      ${sameDisk ? `<p class="alert soft"><b>These are on the same disk as the tracker.</b> If that disk fails, both are lost. Set <code>BACKUP_DIR</code> to another disk, or download one now and then.</p>` : ""}
+      ${sameDisk ? `<p class="alert soft"><b>These are on the same disk as the tracker.</b> If that disk fails, both are lost. To choose another drive or a synced folder, stop the tracker, run <code>npm run setup</code> and start it again. Or download one now and then.</p>` : ""}
       ${backups.length ? `<ul class="rows people">${backups.map((b) => `<li>
         <div><b>${esc(whenText(b.at))}</b><p>${KINDS[b.kind]}</p></div><p>${sizeText(b.size)}</p>
         <a href="/api/backups/${b.name}" download>Download</a>

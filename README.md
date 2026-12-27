@@ -27,6 +27,8 @@ npm start
 The first time, it prints a link for creating the admin account. After that, open http://localhost:3000 and add
 everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in.
 
+These can be set in the terminal, or in a file named `.env` in this folder, one `NAME=value` on each line.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `PORT` | `3000` | The port |
@@ -50,7 +52,14 @@ the newest of each of the last 7 days, 4 weeks and 6 months. Admins see them und
 one, download one, or restore one. If a backup fails, admins see it on the overview.
 
 **Put them on another disk.** By default they sit next to the data, so they help with mistakes but not with a dead disk.
-Set `BACKUP_DIR` to another drive, a network folder, or a folder that syncs to cloud storage.
+This finds your other drives and synced folders, such as Google Drive or OneDrive, and lets you pick one:
+
+```
+npm run setup
+```
+
+It copies the backups made so far and saves the choice in `.env`. To name a folder yourself, use
+`npm run setup -- "path/to/folder"`. Backups include the accounts, so choose a folder that only you can open.
 
 **Restoring in the app** brings back projects, tasks, comments and files. Accounts stay as they are now. The current
 state is backed up first.
@@ -74,6 +83,8 @@ If the only admin forgets their password, there is no reset by email yet.
 | --- | --- |
 | `server.js` | The web server and its API |
 | `db.js` | Accounts and data in SQLite |
+| `start.js` | Checks the Node version, reads `.env`, runs the command |
+| `setup.js` | Choosing where backups go |
 | `backups.js` | Making, checking and restoring backups |
 | `store.js` | Rules about projects and tasks, used by the page and the server |
 | `app.js` | Views, forms, drag and drop |
