@@ -1,15 +1,36 @@
 /* A running tracker for a test, and ways to use it as different people. */
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const S = require("../../store.js");
 const { createApp } = require("../../server.js");
+
+/* Runs the clean-up last in, first out. t.after() goes the other way, and Windows will not delete
+   a folder while the server still has the database in it open. */
+const cleanups = new WeakMap();
+function cleanUp(t, work) {
+  if (!cleanups.has(t)) {
+    cleanups.set(t, []);
+    t.after(async () => {
+      for (const next of cleanups.get(t).reverse()) await next();
+    });
+  }
+  cleanups.get(t).push(work);
+}
+function tempFolder(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tracker-"));
+  cleanUp(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  return dir;
+}
 
 async function start(t, options = {}) {
   const { server, backups, db } = createApp({ file: ":memory:", setupCode: "code", ...options });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  t.after(() => {
-    server.close();
+  cleanUp(t, () => new Promise((done) => {
+    server.close(done); /* Also fine when a test has closed it already */
     server.closeAllConnections();
-  });
+  }));
   const base = `http://127.0.0.1:${server.address().port}`;
   const client = () => {
     let cookie = "";
@@ -45,4 +66,4 @@ async function save(call, change, extra = {}) {
 }
 const withSite = (s) => S.saveTask(S.saveProject(s, { id: "p", name: "Site" }), { id: "a", projectId: "p", title: "A", comment: "Hi" });
 
-module.exports = { start, save, withSite };
+module.exports = { start, tempFolder, save, withSite };

@@ -1,19 +1,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { parseEnv } = require("node:util");
 const { newEnough } = require("../start.js");
 const { candidates, withSetting, useFolder, FOLDER } = require("../setup.js");
 const { createBackups } = require("../backups.js");
-const { start } = require("./help/tracker.js");
-
-function folder(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "setup-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
+const { start, tempFolder } = require("./help/tracker.js");
 
 test("which Node versions are new enough", () => {
   assert.deepEqual(["18.20.4", "22.9.0", "22.15.1", "22.16.0", "24.0.0"].map(newEnough), [false, false, false, true, true]);
@@ -27,7 +20,7 @@ test("the choice is saved so that Node reads the same path back, and other setti
 });
 
 test("finds synced folders in the home folder", (t) => {
-  const home = folder(t);
+  const home = tempFolder(t);
   fs.mkdirSync(path.join(home, "Google Drive"));
   fs.mkdirSync(path.join(home, "Library/CloudStorage/GoogleDrive-x/My Drive"), { recursive: true });
   assert.deepEqual(candidates({ home, platform: "darwin", env: {} }).slice(0, 2),
@@ -35,7 +28,7 @@ test("finds synced folders in the home folder", (t) => {
 });
 
 test("moving to a new folder brings the earlier backups, and doing it twice changes nothing", async (t) => {
-  const home = folder(t);
+  const home = tempFolder(t);
   const from = path.join(home, "backups");
   const { admin } = await start(t, { file: path.join(home, "t.db"), backupDir: from });
   const { data } = await admin("POST", "/api/backups");
@@ -50,14 +43,14 @@ test("moving to a new folder brings the earlier backups, and doing it twice chan
 });
 
 test("a folder that is not there is refused and saves nothing", (t) => {
-  const home = folder(t);
+  const home = tempFolder(t);
   const envFile = path.join(home, ".env");
   assert.throws(() => useFolder(path.join(home, "nope"), { envFile, from: home }), /no folder/);
   assert.equal(fs.existsSync(envFile), false);
 });
 
 test("an unplugged drive is reported, not made again on the wrong disk", (t) => {
-  const dir = path.join(folder(t), "drive", FOLDER);
+  const dir = path.join(tempFolder(t), "drive", FOLDER);
   const backups = createBackups({ db: {}, dir, file: "" });
   assert.ok(backups.problem());
   assert.equal(fs.existsSync(path.dirname(dir)), false);

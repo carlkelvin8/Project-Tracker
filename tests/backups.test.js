@@ -1,16 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const S = require("../store.js");
 const { expired, nameFor, readName, replaceDatabase } = require("../backups.js");
-const { start, save, withSite } = require("./help/tracker.js");
+const { start, tempFolder, save, withSite } = require("./help/tracker.js");
 
 function folder(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tracker-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempFolder(t);
   return { file: path.join(dir, "tracker.db"), backupDir: path.join(dir, "backups") };
 }
 const backup = (iso, kind = "auto") => readName(nameFor(new Date(iso), kind));
