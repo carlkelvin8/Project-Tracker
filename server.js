@@ -31,7 +31,7 @@ function createApp({ file, setupCode, backupDir }) {
   }, 25000);
   heartbeat.unref();
 
-  /* Ten wrong passwords from one place for one email, then a 15 minute wait. */
+  /* Ten wrong passwords from one place for one email, then a 15 minute wait. A new password ends the wait. */
   const misses = new Map();
   function countMiss(key) {
     const recent = (misses.get(key) || []).filter((at) => at > Date.now() - 15 * 60e3);
@@ -125,7 +125,8 @@ function createApp({ file, setupCode, backupDir }) {
     }
     if (route === "POST /api/login") {
       const input = await json(req);
-      const key = `${req.socket.remoteAddress} ${String(input.email).trim().toLowerCase()}`;
+      const address = String(input.email).trim().toLowerCase();
+      const key = `${req.socket.remoteAddress} ${address} ${db.passwordMark(address)}`;
       if (blocked(key)) throw new Refused(429, "Too many tries. Wait 15 minutes, then try again.");
       try {
         const token = await db.login(input);
@@ -255,7 +256,7 @@ function createApp({ file, setupCode, backupDir }) {
 }
 
 /* Run by start.js. */
-function main([command, argument]) {
+async function main([command, argument]) {
   const file = process.env.DB_FILE || path.join(__dirname, "data", "tracker.db");
   const backupDir = process.env.BACKUP_DIR || path.join(path.dirname(file), "backups");
   process.umask(0o077); /* The data and its backups are for this account on the computer only. */
@@ -270,6 +271,20 @@ function main([command, argument]) {
       console.error(error.message);
       process.exit(1);
     }
+  }
+  if (command === "recover") {
+    let db;
+    try {
+      if (!fs.existsSync(file)) throw new Error(`There is no tracker data at ${file}.`);
+      db = open(file);
+      const { name, email, password } = await db.recover(argument);
+      console.log(`${name} is an admin and can sign in again:\n\n  Email     ${email}\n  Password  ${password}\n`);
+      console.log("It works once: the tracker asks for a new password right after. No restart is needed.");
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+    return db?.close();
   }
   const host = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT) || 3000;

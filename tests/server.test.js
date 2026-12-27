@@ -199,3 +199,27 @@ test("files over the limit are refused, and Undo keeps a deleted task's files", 
   const back = await save(admin, (s) => S.revert(s, gone.before, gone.next));
   assert.equal(back.data.tasks[0].files.length, 1);
 });
+
+test("recovering an admin: new password, signed out, and no wait left from wrong tries", async (t) => {
+  const { admin, client, db } = await start(t);
+  const out = client();
+  const login = (password) => out("POST", "/api/login", { email: "ana@a.test", password });
+  for (let i = 0; i < 11; i++) await login("wrong");
+  assert.equal((await login("password1")).status, 429);
+  const { email, password } = await db.recover();
+  assert.equal(email, "ana@a.test");
+  assert.equal((await admin("GET", "/api/state")).status, 401);
+  assert.equal((await login("password1")).status, 401);
+  assert.equal((await login(password)).status, 200);
+  assert.equal((await out("GET", "/api/state")).data.me.mustChange, 1);
+});
+
+test("recovering asks which account when that is not clear, and can restore a member's access", async (t) => {
+  const { admin, join, client, db } = await start(t);
+  await join("Ben");
+  await assert.rejects(db.recover("no@a.test"), /ben@a\.test/);
+  await admin("PATCH", "/api/people/2", { active: false });
+  const { password } = await db.recover("BEN@a.test");
+  assert.equal((await client()("POST", "/api/login", { email: "ben@a.test", password })).status, 200);
+  await assert.rejects(db.recover(), /Say which account/);
+});

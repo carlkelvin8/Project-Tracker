@@ -154,6 +154,9 @@ main > section + section { margin-top: 40px; }
 .gated .first > div { flex: 1 1 auto; max-width: 860px; }
 .gated .first p { margin: 16px 0 24px; }
 .gated .first p.gate-error { min-height: 1.5em; margin: 14px 0; color: #fff; font-weight: 700; }
+.gated details { margin-top: 20px; }
+.gated summary { width: fit-content; min-height: 44px; padding: 10px 0; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 5px; }
+.gated .first details p { margin: 4px 0 0; font-size: 16px; }
 .gated .specs input { min-height: 40px; font-size: 18px; }
 
 /* ---- People ---- */

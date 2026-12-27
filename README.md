@@ -75,7 +75,15 @@ This brings back everything, accounts included. A database that is already there
 **Moving from the earlier version**, which kept projects in the browser: open `index.html` the way you did before,
 export the projects it offers, then sign in to the new one and import that file.
 
-If the only admin forgets their password, there is no reset by email yet.
+**Forgotten passwords.** An admin can reset anyone else's under **People**. If no admin can sign in, run this on the
+computer the tracker runs on, and add an email if there is more than one admin:
+
+```
+npm run recover -- name@example.com
+```
+
+It makes that account an admin with a temporary password. The tracker can stay running. Anyone who can run commands
+in this folder can do this, so keep that computer's own login safe.
 
 ## Code
 

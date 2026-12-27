@@ -360,6 +360,7 @@
   function peopleView() {
     return `<header class="page-head"><h1>People</h1><div class="actions">
         <button type="button" class="btn primary" data-act="new-person">Add a person</button></div></header>
+      ${state.people.filter((p) => p.active && p.role === "admin").length < 2 ? `<p class="alert soft"><b>You are the only admin.</b> Make someone you trust an admin too, so that one of you can reset the other's password.</p>` : ""}
       <ul class="rows people">${state.people.map((p) => `<li class="${p.active ? "" : "off"}">
         <div><b>${esc(p.name)}</b><p>${esc(p.email)}</p></div>
         ${p.id === me.id ? `<p>You, ${p.role}</p>` : p.active
@@ -451,7 +452,8 @@
         <div class="specs two">${fields.map(([name, label, type, fill]) =>
           `<label>${label} <input name="${name}" type="${type}" autocomplete="${fill}" required${name === "next" || (gate === "setup" && name === "password") ? ' minlength="8"' : ""} value="${name === "code" ? esc(code) : ""}" /></label>`).join("")}</div>
         <p class="gate-error" role="alert"></p>
-        <button type="submit" class="btn sheet">${button}</button></div>
+        <button type="submit" class="btn sheet">${button}</button>
+        ${gate === "login" ? `<details><summary>Forgot your password?</summary><p>Ask an admin to reset it under People. If you are the only admin, go to the computer the tracker runs on and run <b>npm run recover</b> in its folder.</p></details>` : ""}</div>
         <img src="assets/izi/izi-${gate === "login" ? "developer" : "superhero"}.webp" width="440" height="440" alt="" /></form>`;
   }
 

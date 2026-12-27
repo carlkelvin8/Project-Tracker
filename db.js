@@ -209,6 +209,30 @@ function open(file) {
     return { password };
   }
 
+  /* For someone at the server itself, when no admin can sign in. Without an email it picks the only admin.
+     The account gets a temporary password, admin rights and access, and is signed out everywhere. */
+  async function recover(address) {
+    const users = all("select id, name, email, role, active from users order by id");
+    const admins = users.filter((u) => u.role === "admin" && u.active);
+    const list = (rows) => rows.map((u) => `  ${u.email} (${u.name})`).join("\n");
+    if (!users.length) throw new Error("There are no accounts yet. Run npm start and open the link it shows.");
+    let user = admins.length === 1 ? admins[0] : undefined;
+    if (address) {
+      user = users.find((u) => u.email.toLowerCase() === address.trim().toLowerCase());
+      if (!user) throw new Error(`No account uses ${address}. These do:\n${list(users)}`);
+    }
+    if (!user) throw new Error(`Say which account: npm run recover -- name@example.com\n${list(admins.length ? admins : users)}`);
+    const password = temporary();
+    const hash = await hashPassword(password);
+    together(() => {
+      run("update users set password = ?, must_change = 1, role = 'admin', active = 1 where id = ?", hash, user.id);
+      run("delete from sessions where user_id = ?", user.id);
+    });
+    return { name: user.name, email: user.email, password };
+  }
+  /* Changes whenever the person's password does. */
+  const passwordMark = (address) => get("select password from users where email = ?", address)?.password.slice(-16) ?? "";
+
   /* ---- Projects and tasks ---- */
   const toTask = ({ project_id, links, checklist, deleted_at, ...row }) => ({
     ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), log: [], files: [],
@@ -415,7 +439,7 @@ function open(file) {
   }
 
   return {
-    copyTo, restoreFrom, isEmpty, setup, login, logout, userOf, changePassword, addPerson, changePerson,
+    copyTo, restoreFrom, isEmpty, setup, login, logout, userOf, changePassword, addPerson, changePerson, recover, passwordMark,
     state, change, importBackup, addFile, readFile, removeFile, rev: () => rev, close: () => db.close(),
   };
 }

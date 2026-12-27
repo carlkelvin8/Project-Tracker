@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node start.js",
     "setup": "node start.js setup",
+    "recover": "node start.js recover",
     "restore": "node start.js restore",
     "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js"
   }
