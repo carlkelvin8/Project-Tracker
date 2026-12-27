@@ -9,6 +9,10 @@
     "setup": "node start.js setup",
     "recover": "node start.js recover",
     "restore": "node start.js restore",
-    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js",
+    "test:browser": "node --test tests/browser/*.test.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }

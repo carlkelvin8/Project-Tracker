@@ -98,7 +98,13 @@ in this folder can do this, so keep that computer's own login safe.
 | `app.js` | Views, forms, drag and drop |
 | `styles.css` | The theme; its colors are at the top |
 
-Run the tests with `npm test`.
+Run the tests with `npm test`. The browser tests, which click through the real page, need a browser once:
+
+```
+npm install
+npx playwright install chromium
+npm run test:browser
+```
 
 The theme, logo mark and Izi pictures come from the `izip-marketing-agent` repository.
 The Anton and Manrope fonts are under the SIL Open Font License; see `assets/fonts`.
