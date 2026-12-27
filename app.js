@@ -144,7 +144,7 @@
     if (hash.startsWith("#/r/")) return { view: "report", id: decodeURIComponent(hash.slice(4)) };
     if (hash === "#/people" && isAdmin()) return { view: "people" };
     if (hash === "#/backups" && isAdmin()) return { view: "backups" };
-    return { view: { "#/tasks": "tasks", "#/calendar": "calendar" }[hash] || "overview" };
+    return { view: { "#/mine": "mine", "#/tasks": "tasks", "#/calendar": "calendar" }[hash] || "overview" };
   };
 
   function nav(current) {
@@ -155,6 +155,7 @@
     const open = (tasks) => tasks.filter((t) => t.status !== "done").length;
     $("#nav").innerHTML =
       link("#/", "Overview", current.view === "overview") +
+      link("#/mine", "My tasks", current.view === "mine", open(state.tasks.filter((t) => t.owner.toLowerCase() === me.name.toLowerCase()))) +
       link("#/tasks", "All tasks", current.view === "tasks", open(state.tasks)) +
       link("#/calendar", "Calendar", current.view === "calendar") +
       (isAdmin() ? link("#/people", "People", current.view === "people") + link("#/backups", "Backups", current.view === "backups") : "") +
@@ -341,6 +342,15 @@
     </li>`;
   }
 
+  function mineView() {
+    const groups = S.tasksFor(state.tasks, me.name, today());
+    return `<header class="page-head"><h1>My tasks</h1>
+        <div class="actions"><button type="button" class="btn primary" data-act="new-task" data-status="todo" data-owner="${esc(me.name)}">Add a task for me</button></div></header>
+      ${groups.length
+        ? groups.map((g) => `<section class="group"><h2>${g.label} <small>${g.tasks.length}</small></h2><ul class="rows">${g.tasks.map(taskRow).join("")}</ul></section>`).join("")
+        : `<p class="blank">Nothing is waiting for you. Tasks appear here when their owner is ${esc(me.name)}.</p>`}`;
+  }
+
   function tasksView() {
     return `<header class="page-head"><h1>All tasks</h1>
         <div class="actions"><button type="button" class="btn primary" data-act="new-task" data-status="todo">Add a task</button></div></header>
@@ -483,7 +493,7 @@
     nav(current);
     /* An owner whose last task went away is no longer in the menu, so stop filtering by them. */
     if (filters.owner.startsWith("is:") && !S.owners(state).includes(filters.owner.slice(3))) filters.owner = "";
-    const views = { project: projectView, report: reportView, tasks: tasksView, calendar: calendarView, people: peopleView, backups: backupsView, overview };
+    const views = { project: projectView, report: reportView, mine: mineView, tasks: tasksView, calendar: calendarView, people: peopleView, backups: backupsView, overview };
     main.innerHTML = views[current.view](current.id);
     document.title = `${current.view === "overview" ? "Overview" : $("h1", main).textContent} | IzipCore Project Tracker`;
     if (again) $(again, main)?.focus();
@@ -789,7 +799,7 @@
         return openForm("project", { phase: "active" });
       }
       openForm("task", {
-        projectId: route().id || state.projects[0].id, status: el.dataset.status, priority: "medium", due: el.dataset.due,
+        projectId: route().id || state.projects[0].id, status: el.dataset.status, priority: "medium", due: el.dataset.due, owner: el.dataset.owner,
       });
     },
     "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === el.dataset.id)),

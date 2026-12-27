@@ -295,6 +295,23 @@
     return [...rows.values()].sort((a, b) => b.open - a.open || a.owner.localeCompare(b.owner));
   }
 
+  /* One person's open tasks, by when they are due. Empty groups are left out. */
+  function tasksFor(tasks, name, today) {
+    const week = addDays(today, 7);
+    const groups = [
+      ["Overdue", (t) => isOverdue(t, today)],
+      ["Today", (t) => t.due === today],
+      ["Next 7 days", (t) => t.due > today && t.due <= week],
+      ["Later", (t) => t.due > week],
+      ["No date", (t) => !t.due],
+    ];
+    const rank = (t) => keys(PRIORITIES).indexOf(t.priority);
+    const mine = tasks
+      .filter((t) => t.status !== "done" && t.owner.toLowerCase() === name.toLowerCase())
+      .sort((a, b) => a.due.localeCompare(b.due) || rank(a) - rank(b));
+    return groups.map(([label, fits]) => ({ label, tasks: mine.filter(fits) })).filter((g) => g.tasks.length);
+  }
+
   /* The dates a month page shows: whole weeks, Sunday first. `month` is YYYY-MM. */
   function monthDays(month) {
     const [y, m] = month.split("-").map(Number);
@@ -358,7 +375,7 @@
 
   const api = {
     newId, cleanProject, cleanTask, changes, diff, revert,
-    STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
+    STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, tasksFor, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
     removeProject, removeTask, moveTask, isOverdue, progress, dueSoon, filterTasks, example,
   };
   if (typeof module === "object" && module.exports) module.exports = api;

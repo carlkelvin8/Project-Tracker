@@ -148,3 +148,14 @@ test("a broken log entry is dropped", () => {
   const s = S.saveTask(base(), { projectId: "p", title: "X", log: [null, { at: "nope", comment: "x" }, { at: "2026-01-01T00:00:00Z", field: "bogus" }] });
   assert.equal(s.tasks.at(-1).log.length, 1);
 });
+
+test("my tasks: only mine and open, grouped by date, most important first", () => {
+  const task = (id, due, more) => ({ id, projectId: "p", title: id, owner: "ana", due, ...more });
+  const s = S.parse(JSON.stringify({ projects: [{ id: "p", name: "P" }], tasks: [
+    task("none", ""), task("later", "2026-03-09"), task("low", "2026-03-01", { priority: "low" }), task("high", "2026-03-01", { priority: "high" }),
+    task("late", "2026-02-27"), task("week", "2026-03-08"), task("done", "2026-02-01", { status: "done" }), task("bens", "2026-03-01", { owner: "Ben" }),
+  ] }));
+  assert.deepEqual(S.tasksFor(s.tasks, "Ana", "2026-03-01").map((g) => [g.label, ...g.tasks.map((t) => t.id)]), [
+    ["Overdue", "late"], ["Today", "high", "low"], ["Next 7 days", "week"], ["Later", "later"], ["No date", "none"],
+  ]);
+});
