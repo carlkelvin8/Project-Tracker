@@ -272,6 +272,22 @@
     ];
   }
 
+  /* Two people changed the same row: `mine` and `theirs` both started from `base`. Gives theirs with my changes in it,
+     or null when both changed the same thing to something different, because then a person has to choose. */
+  function merge(base, mine, theirs) {
+    if (!base || !theirs) return null;
+    const clean = theirs.projectId === undefined ? cleanProject : cleanTask;
+    const [was, my, their] = [base, mine, theirs].map(clean);
+    const { id, version, pos, log, ...fields } = their;
+    const same = (a, b, key) => JSON.stringify(a[key]) === JSON.stringify(b[key]);
+    const merged = { ...mine, id, version, pos: theirs.pos, log: theirs.log };
+    for (const key of Object.keys(fields)) {
+      if (same(my, was, key)) merged[key] = their[key];
+      else if (!same(their, was, key) && !same(their, my, key)) return null;
+    }
+    return merged;
+  }
+
   /* Takes back one change, from `before` to `after`, and leaves whatever else happened since. */
   function revert(current, before, after) {
     const undo = (key) => {
@@ -489,7 +505,7 @@
   }
 
   const api = {
-    newId, canSee, cleanProject, cleanTask, changes, diff, revert,
+    newId, canSee, cleanProject, cleanTask, changes, diff, merge, revert,
     STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, tasksFor, mentions, daysBetween, span, reschedule, timeline, parseMinutes, minutesText, period, timesheet, validDate, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
     removeProject, removeTask, moveTask, isOverdue, progress, dueSoon, filterTasks, example,
   };

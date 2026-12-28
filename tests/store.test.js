@@ -220,3 +220,16 @@ test("timesheets: weeks by day, months by week, one person or all", () => {
   assert.deepEqual([sheet.groups.length, sheet.cells, sheet.total, sheet.people, sheet.entries.map((e) => e.id)], [1, [0, 45, 0, 0], 45, [["Ana", 30], ["Ben", 15]], [1, 2]]);
   assert.equal(S.timesheet(s, month.columns, "Ben").total, 15);
 });
+
+test("two changes to one row: both are kept, unless they are about the same thing", () => {
+  const base = S.cleanTask({ id: "a", projectId: "p", title: "A", notes: "", owner: "Ana", version: 3, pos: 5, checklist: [{ text: "x" }] });
+  const theirs = { ...base, status: "doing", owner: "Ben", version: 5, pos: 9, log: [{ id: 1, at: "2026-01-01T00:00:00Z", comment: "Hi" }] };
+  const merged = S.merge(base, { ...base, title: " B ", comment: "Mine", checklist: [{ text: "x", done: true }] }, theirs);
+  assert.deepEqual([merged.title.trim(), merged.status, merged.owner, merged.version, merged.pos, merged.log, merged.comment, merged.checklist[0].done],
+    ["B", "doing", "Ben", 5, 9, theirs.log, "Mine", true]);
+  assert.equal(S.merge(base, { ...base, owner: "Cy" }, theirs), null);
+  assert.equal(S.merge(base, { ...base, owner: "Ben" }, theirs).owner, "Ben", "the same change twice is no conflict");
+  assert.equal(S.merge(base, base, undefined), null, "deleted");
+  const project = S.cleanProject({ id: "p", name: "P", people: null });
+  assert.deepEqual(S.merge(project, { ...project, client: "C" }, { ...project, people: [2], version: 4 }), { ...project, client: "C", people: [2], version: 4, pos: undefined, log: undefined });
+});

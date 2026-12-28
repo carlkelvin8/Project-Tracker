@@ -127,9 +127,10 @@
 
   /* ---- Saving ---- */
   /* `change` gets the current state and returns the next one. `message` may be text, or a function of the two.
-     With `quiet`, the caller shows the error. */
+     When someone else was first, it is made once more, on top of what they did. With `quiet`, the caller does that,
+     and shows the error. */
   function commit(change, message, { quiet = false, removeComments = [] } = {}) {
-    return inTurn(async () => {
+    const attempt = async (last) => {
       const before = state;
       const next = change(before);
       const ops = S.diff(before, next);
@@ -147,9 +148,12 @@
         return res;
       }
       if (res.status === 409 || !quiet) await load();
-      if (!quiet) toast(res.status === 409 ? `${res.error} Your change was not saved. Look at the new version and try again.` : res.error);
+      if (quiet) return res;
+      if (res.status === 409 && !last) return attempt(true);
+      toast(res.status === 409 ? `${res.error} Your change was not saved. Look at the new version and try again.` : res.error);
       return res;
-    });
+    };
+    return inTurn(() => attempt(false));
   }
   let toastTimer;
   function toast(message, undo, label = "Undo") {
@@ -1132,7 +1136,8 @@
         row.checklist = [...$("#checklist").children].map((li) => ({ done: li.children[0].checked, text: li.children[1].value }));
         row.id = editing.id || S.newId();
         const res = await sending(form, async () => {
-          const saved = await commit((now) => S.saveTask(now, row), repeatMessage, { quiet: true, removeComments: removed });
+          const saved = await saveRow("tasks", row, (values) =>
+            commit((now) => S.saveTask(now, values), repeatMessage, { quiet: true, removeComments: removed }));
           if (!saved.ok || !(newFiles.length + goneFiles.length)) return saved;
           const error = await sendFiles(row.id);
           await inTurn(load);
@@ -1151,15 +1156,27 @@
       }
       const id = row.id || S.newId();
       if (isAdmin()) row.people = chosenPeople();
-      const res = await sending(form, () =>
+      const res = await sending(form, () => saveRow("projects", { ...row, id }, (values) =>
         commit((now) => {
-          const next = S.saveProject(now, { ...row, id });
+          const next = S.saveProject(now, values);
           return row.id ? next : S.startFrom(next, id, row.from);
-        }, undefined, { quiet: true }));
+        }, undefined, { quiet: true })));
       if (settle(form, res) && !row.id) location.hash = `#/p/${encodeURIComponent(id)}`;
     });
   }
 
+  /* Saves what is in a form. When someone else saved the same row while it was open, both changes are kept if they
+     are about different things. */
+  async function saveRow(key, row, save) {
+    const base = editing;
+    let res = await save(row);
+    for (let tries = 0; res.status === 409 && tries < 3; tries++) {
+      const merged = S.merge(base.id && base, row, state[key].find((r) => r.id === base.id));
+      if (!merged) break;
+      res = await save(merged);
+    }
+    return res;
+  }
   /* Stops a second click while the first is on its way. */
   async function sending(form, work) {
     const button = $('[type="submit"]', form);

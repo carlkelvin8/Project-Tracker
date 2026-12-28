@@ -18,7 +18,7 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Files** on each task, up to 10 MB each. People can remove the files they added; admins can remove any
 - **Templates**: start a project from a built-in one, or copy the tasks of any project
 - **Client report** for each project, to print or save as PDF. It leaves out owners, notes, comments, files, links, priorities and time
-- **Shared**: everyone signs in to the same projects, and sees changes within seconds. If two people edit the same task, the second is told before anything is replaced
+- **Shared**: everyone signs in to the same projects, and sees changes within seconds. If two people edit the same task, both changes are kept; if they changed the same thing, the second is asked first
 - **Access**: a project is for everyone, or only for the people an admin picks. Admins see all of them
 - **Roles**: members can add and change projects and tasks. Admins can also delete projects, import backups and manage people
 - **Installable** on phones and computers, with its own icon. Notifications can also show outside the page while the
