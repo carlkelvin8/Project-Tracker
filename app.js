@@ -191,9 +191,10 @@
     const hash = location.hash;
     if (hash.startsWith("#/p/")) return { view: "project", id: decodeURIComponent(hash.slice(4)) };
     if (hash.startsWith("#/r/")) return { view: "report", id: decodeURIComponent(hash.slice(4)) };
+    if (hash.startsWith("#/timeline/")) return { view: "timeline", id: decodeURIComponent(hash.slice(11)) };
     if (hash === "#/people" && isAdmin()) return { view: "people" };
     if (hash === "#/backups" && isAdmin()) return { view: "backups" };
-    return { view: { "#/inbox": "inbox", "#/mine": "mine", "#/tasks": "tasks", "#/calendar": "calendar" }[hash] || "overview" };
+    return { view: { "#/inbox": "inbox", "#/mine": "mine", "#/tasks": "tasks", "#/calendar": "calendar", "#/timeline": "timeline" }[hash] || "overview" };
   };
 
   function nav(current) {
@@ -207,6 +208,7 @@
       link("#/mine", "My tasks", current.view === "mine", open(state.tasks.filter((t) => t.owner.toLowerCase() === me.name.toLowerCase()))) +
       link("#/tasks", "All tasks", current.view === "tasks", open(state.tasks)) +
       link("#/calendar", "Calendar", current.view === "calendar") +
+      link("#/timeline", "Timeline", current.view === "timeline" && !current.id) +
       (isAdmin() ? link("#/people", "People", current.view === "people") + link("#/backups", "Backups", current.view === "backups") : "") +
       (state.projects.length
         ? `<select class="jump" aria-label="Go to a project">${options(
@@ -314,6 +316,127 @@
       <ol class="month">${cells.join("")}</ol>`;
   }
 
+  /* ---- Timeline ---- */
+  const ZOOMS = { weeks: { width: 26, atLeast: 56 }, months: { width: 9, atLeast: 154 } }; /* Pixels for a day, and days to show */
+  const line = { zoom: "weeks", finished: true };
+  function datesText(t) {
+    if (t.start && t.due && t.start !== t.due) return `${dateText(t.start)} to ${dateText(t.due)}, ${S.daysBetween(t.start, t.due) + 1} days`;
+    return t.due ? `Due ${dateText(t.due)}` : t.start ? `Started ${dateText(t.start)}, no due date` : "No dates";
+  }
+  const taskFacts = (t) => [datesText(t), S.label(S.STATUSES, t.status), S.isOverdue(t, today()) && "Overdue", t.owner].filter(Boolean);
+  function timelineView(id) {
+    if (id && !projectOf(id)) return projectView(id);
+    const now = today();
+    const { width, atLeast } = ZOOMS[line.zoom];
+    const plan = S.timeline(state, now, { projectId: id, finished: line.finished, atLeast });
+    const place = (at, length = 1) => `style="--at:${at};--len:${length}"`;
+    const months = [];
+    for (let at = 0; at < plan.days; at += 1) {
+      const day = S.addDays(plan.from, at);
+      if (at && !day.endsWith("-01")) continue;
+      const [y, m] = day.split("-").map(Number);
+      months.push({ at, name: new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" }) });
+    }
+    months.forEach((m, i) => (m.length = (months[i + 1]?.at ?? plan.days) - m.at));
+    const weeks = Array.from({ length: plan.days / 7 }, (_, i) => `<span ${place(i * 7)}>${Number(S.addDays(plan.from, i * 7).slice(8))}</span>`);
+    const row = ({ task: t, at, length }) => {
+      const late = S.isOverdue(t, now);
+      return `<li><button type="button" class="g-name" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}<span class="sr-only">. ${esc(taskFacts(t).join(", "))}</span></button>
+        <div class="g-lane" aria-hidden="true">${at === undefined ? '<em class="g-none">No dates</em>'
+          : `<div class="g-bar ${t.status}${late ? " late" : ""}" data-act="edit-task" data-bar="${esc(t.id)}" ${place(at, length)}><i data-part="start"></i><i data-part="due"></i></div>
+             <em ${place(at + length)}>${esc([late && "Overdue", t.owner].filter(Boolean).join(", "))}</em>`}</div></li>`;
+    };
+    const shown = plan.groups.filter((g) => g.rows.length || g.due !== undefined);
+    return `<header class="page-head"><h1>Timeline</h1><div class="actions">
+        <select id="line-project" aria-label="Project">${options([["", "All projects"], ...state.projects.map((p) => [p.id, p.name])], id ?? "")}</select>
+        <div class="switch" role="group" aria-label="Zoom">${Object.keys(ZOOMS).map((z) => `<button type="button" data-act="zoom" data-zoom="${z}" aria-pressed="${z === line.zoom}">${z === "weeks" ? "Weeks" : "Months"}</button>`).join("")}</div>
+        <button type="button" class="btn quiet" data-act="line-today">Today</button></div></header>
+      ${shown.length ? `<div class="gantt" tabindex="0" role="region" aria-label="Timeline, scrolls sideways" data-from="${plan.from}" data-key="${esc(`${line.zoom} ${id ?? ""}`)}" style="--day:${width}px;--days:${plan.days};--today:${plan.today}">
+        <div class="g-head" aria-hidden="true"><div class="g-name"></div><div class="g-lane"><div>${months.map((m) => `<b ${place(m.at, m.length)}><span>${esc(m.name)}</span></b>`).join("")}</div><div>${weeks.join("")}</div></div></div>
+        ${shown.map(({ project: p, rows, due }) => `<section><h2><a class="g-name" href="#/p/${esc(encodeURIComponent(p.id))}">${esc(p.name)}</a>
+          <span class="g-lane">${due === undefined ? "" : `<i class="g-end" ${place(due)}></i><em ${place(due + 1)}>Project due ${esc(dateText(p.due))}</em>`}</span></h2>
+          <ul>${rows.map(row).join("")}</ul></section>`).join("")}
+        <div class="g-today" aria-hidden="true"></div></div>
+      <div class="g-key"><ul>${S.STATUSES.map(([key, name]) => `<li><i class="g-bar ${key}"></i>${name}</li>`).join("")}<li><i class="g-bar doing late"></i>Overdue</li><li><i class="g-now"></i>Today</li></ul>
+        <button type="button" class="link" data-act="line-finished">${line.finished ? "Hide" : "Show"} finished tasks</button></div>
+      <p class="hint after mouse-only">Drag a bar to move a task. Drag either end to change when it starts or is due.</p>`
+        : '<p class="blank">Nothing has a date yet. Give a task a start or due date and it appears here.</p>'}`;
+  }
+  /* The page is rebuilt on every change; this puts the timeline back where it was, or at today the first time. */
+  const linePlace = () => {
+    const el = $(".gantt");
+    return el && { key: el.dataset.key, from: el.dataset.from, left: el.scrollLeft, top: el.scrollTop };
+  };
+  function putLine(was) {
+    const el = $(".gantt");
+    if (!el) return;
+    const { width } = ZOOMS[line.zoom];
+    if (was?.key === el.dataset.key) {
+      el.scrollLeft = was.left + S.daysBetween(el.dataset.from, was.from) * width;
+      el.scrollTop = was.top;
+    } else el.scrollLeft = S.daysBetween(el.dataset.from, today()) * width - 140;
+  }
+  const tip = $("#tip");
+  function showTip(bar, t) {
+    tip.innerHTML = `<b>${esc(t.title)}</b>${taskFacts(t).map((f) => `<span>${esc(f)}</span>`).join("")}`;
+    tip.hidden = false;
+    const box = bar.getBoundingClientRect();
+    const middle = Math.max($(".gantt").getBoundingClientRect().left, box.left) + 12;
+    tip.style.left = `${Math.max(8, Math.min(middle, innerWidth - tip.offsetWidth - 8))}px`;
+    tip.style.top = `${box.top - tip.offsetHeight - 8 > 0 ? box.top - tip.offsetHeight - 8 : box.bottom + 8}px`;
+  }
+  const taskOfBar = (bar) => state.tasks.find((t) => t.id === bar.dataset.bar);
+  main.addEventListener("pointerover", (event) => {
+    const bar = event.target.closest("[data-bar]");
+    if (dragged) return;
+    if (bar) showTip(bar, taskOfBar(bar));
+    else tip.hidden = true;
+  });
+  main.addEventListener("pointerleave", () => (tip.hidden = !dragged));
+  main.addEventListener("scroll", () => (tip.hidden = true), true);
+  /* With a finger, dragging scrolls the timeline, so there the form is the way to change dates. */
+  main.addEventListener("pointerdown", (event) => {
+    const bar = event.target.closest("[data-bar]");
+    if (!bar || event.button || event.pointerType === "touch") return;
+    event.preventDefault();
+    const task = taskOfBar(bar);
+    const part = event.target.dataset.part ?? "move";
+    const { from } = $(".gantt").dataset;
+    let days = 0;
+    let moved = task;
+    dragged = task.id;
+    bar.setPointerCapture(event.pointerId);
+    const move = ({ clientX }) => {
+      days = Math.round((clientX - event.clientX) / ZOOMS[line.zoom].width);
+      moved = days ? S.reschedule(task, part, days, today()) : task;
+      const [first, last] = S.span(moved, today());
+      bar.style.setProperty("--at", S.daysBetween(from, first));
+      bar.style.setProperty("--len", S.daysBetween(first, last) + 1);
+      bar.classList.toggle("moving", moved !== task);
+      showTip(bar, moved);
+    };
+    const end = ({ type }) => {
+      bar.removeEventListener("pointermove", move);
+      dragged = null;
+      tip.hidden = true;
+      if (type === "pointerup" && moved !== task) {
+        ignoreClick = true;
+        setTimeout(() => (ignoreClick = false));
+        const { start, due } = moved;
+        commit((now) => {
+          const latest = now.tasks.find((t) => t.id === task.id);
+          return latest ? S.saveTask(now, { ...latest, start, due }) : now;
+        }, `${task.title}: ${datesText(moved)}.`);
+      } else if (moved !== task) render();
+      if (stale) inTurn(load);
+      stale = false;
+    };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", end, { once: true });
+    bar.addEventListener("pointercancel", end, { once: true });
+  });
+  let ignoreClick = false; /* The one that follows a drag */
+
   /* For the client: no owners, notes, links or priorities. */
   function reportView(id) {
     const p = projectOf(id);
@@ -362,7 +485,8 @@
     return `<header class="page-head"><div><h1>${esc(p.name)}</h1>
         <p class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</p>
         ${p.about ? `<p class="about">${esc(p.about)}</p>` : ""}</div>
-        <div class="actions"><a class="btn quiet" href="#/r/${esc(encodeURIComponent(id))}">Client report</a>
+        <div class="actions"><a class="btn quiet" href="#/timeline/${esc(encodeURIComponent(id))}">Timeline</a>
+        <a class="btn quiet" href="#/r/${esc(encodeURIComponent(id))}">Client report</a>
         <button type="button" class="btn quiet" data-act="edit-project" data-id="${esc(id)}">Edit project</button>
         <button type="button" class="btn primary" data-act="new-task" data-status="todo">Add a task</button></div></header>
       <div class="overall">${bar(done)}<span>${done.total ? `${done.done} of ${done.total} done` : "No tasks yet"}</span></div>
@@ -553,8 +677,11 @@
     else $("#bell").removeAttribute("aria-current");
     /* An owner whose last task went away is no longer in the menu, so stop filtering by them. */
     if (filters.owner.startsWith("is:") && !S.owners(state).includes(filters.owner.slice(3))) filters.owner = "";
-    const views = { project: projectView, report: reportView, inbox: inboxView, mine: mineView, tasks: tasksView, calendar: calendarView, people: peopleView, backups: backupsView, overview };
+    const views = { project: projectView, report: reportView, inbox: inboxView, mine: mineView, tasks: tasksView, calendar: calendarView, timeline: timelineView, people: peopleView, backups: backupsView, overview };
+    const place = linePlace();
+    tip.hidden = true;
     main.innerHTML = views[current.view](current.id);
+    putLine(place);
     document.title = `${count ? `(${count}) ` : ""}${current.view === "overview" ? "Overview" : $("h1", main).textContent} | IzipCore Project Tracker`;
     if (again) $(again, main)?.focus();
     if (caret !== null) $(again, main)?.setSelectionRange(caret, caret);
@@ -594,6 +721,7 @@
     $("#tab-activity small").textContent = comments || "";
   }
   $("#task-form").addEventListener("input", countTabs);
+  $("#task-form").elements.start.addEventListener("input", ({ target }) => ($("#task-form").elements.due.min = target.value));
 
   let editing = null;
   function openForm(kind, row, tab = "notes") {
@@ -629,6 +757,7 @@
       else if (field.name) field.value = field.name === "links" ? (row.links || []).join("\n") : (row[field.name] ?? "");
     }
     if (kind === "task") {
+      form.elements.due.min = form.elements.start.value;
       showTab(tab);
       countTabs();
       suggest();
@@ -748,12 +877,12 @@
   }
 
   let removed = []; /* Comments taken off in the open form */
-  const FIELDS = { title: "Name", projectId: "Project", status: "Status", owner: "Owner", priority: "Priority", due: "Due date", repeat: "Repeat" };
+  const FIELDS = { title: "Name", projectId: "Project", status: "Status", owner: "Owner", priority: "Priority", start: "Start date", due: "Due date", repeat: "Repeat" };
   function logText({ field, from, to }) {
     if (field === "created") return "Task added";
     if (field === "file") return to ? `File added: ${to}` : `File removed: ${from}`;
     const pairs = { status: S.STATUSES, priority: S.PRIORITIES, repeat: S.REPEATS }[field];
-    const show = (value) => (pairs ? S.label(pairs, value) : value ? (field === "due" ? dateText(value) : value) : "none");
+    const show = (value) => (pairs ? S.label(pairs, value) : value ? (["start", "due"].includes(field) ? dateText(value) : value) : "none");
     return `${FIELDS[field]} changed from ${show(from)} to ${show(to)}`;
   }
   function showLog() {
@@ -930,7 +1059,7 @@
         projectId: route().id || state.projects[0].id, status: el.dataset.status, priority: "medium", due: el.dataset.due, owner: el.dataset.owner,
       });
     },
-    "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === el.dataset.id)),
+    "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === (el.dataset.id ?? el.dataset.bar))),
     "open-notice": (el) => openNotice(notices.find((n) => n.id === Number(el.dataset.id))),
     "seen-all": () => markSeen(),
     mention: (el) => mention(el.dataset.name),
@@ -979,6 +1108,17 @@
       month = (step ? S.isoDate(new Date(y, m - 1 + step, 1)) : today()).slice(0, 7);
       render();
       $(`[data-act="month"][data-step="${step}"]`).focus();
+    },
+    zoom: (el) => {
+      line.zoom = el.dataset.zoom;
+      render();
+      $(`[data-zoom="${line.zoom}"]`).focus();
+    },
+    "line-today": () => putLine(),
+    "line-finished": () => {
+      line.finished = !line.finished;
+      render();
+      $('[data-act="line-finished"]')?.focus();
     },
     print: () => window.print(),
     close: (el) => el.closest("dialog").close(),
@@ -1055,7 +1195,7 @@
   };
   document.addEventListener("click", (event) => {
     const el = event.target.closest("[data-act]");
-    if (el) actions[el.dataset.act](el);
+    if (el && !ignoreClick) actions[el.dataset.act](el);
   });
   /* The hash is the route, so the skip link must not change it. */
   $(".skip").addEventListener("click", (event) => {
@@ -1077,6 +1217,7 @@
     });
   });
   main.addEventListener("change", (event) => {
+    if (event.target.id === "line-project") location.hash = event.target.value ? `#/timeline/${encodeURIComponent(event.target.value)}` : "#/timeline";
     const id = event.target.dataset.move;
     const { value } = event.target;
     if (id) commit((now) => S.moveTask(now, id, value), repeatMessage);

@@ -72,9 +72,10 @@
           <div class="specs">
             <label>Project <select name="projectId" required></select></label>
             <label>Owner <input name="owner" maxlength="80" autocomplete="off" list="owners" placeholder="No one yet" /></label>
+            <label>Start date <input name="start" type="date" /></label>
             <label>Due date <input name="due" type="date" /></label>
             <fieldset class="wide"><legend>Priority</legend><div class="picks" data-picks="priority"></div></fieldset>
-            <label>Repeat <select name="repeat"></select></label>
+            <label class="wide">Repeat <select name="repeat"></select></label>
           </div>
           <datalist id="owners"></datalist>
         </div>
@@ -178,6 +179,7 @@
       </form>
     </dialog>
 
+    <div id="tip" aria-hidden="true" hidden></div>
     <div id="toast" role="status"></div>
     <script src="store.js"></script>
     <script src="app.js"></script>

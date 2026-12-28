@@ -116,9 +116,11 @@ function open(file) {
   db.exec("pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 3000;");
   db.exec(SCHEMA);
   /* Added later, so an older file does not have it yet. */
-  if (!db.prepare("select 1 from pragma_table_info('projects') where name = 'people'").get()) {
-    db.exec("alter table projects add column people text");
-  }
+  const addColumn = (table, name, type) => {
+    if (!db.prepare("select 1 from pragma_table_info(?) where name = ?").get(table, name)) db.exec(`alter table ${table} add column ${name} ${type}`);
+  };
+  addColumn("projects", "people", "text");
+  addColumn("tasks", "start", "text not null default ''");
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -368,13 +370,13 @@ function open(file) {
     const old = get("select * from tasks where id = ?", t.id);
     if (old && !projectSeenBy(user, old.project_id)) throw notHere("task");
     checkVersion(old, { ...op, row: t }, "task");
-    run(`insert into tasks (id, project_id, title, notes, owner, status, priority, due, repeat, anchor, links, checklist, pos, version)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    run(`insert into tasks (id, project_id, title, notes, owner, status, priority, start, due, repeat, anchor, links, checklist, pos, version)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict (id) do update set project_id = excluded.project_id, title = excluded.title, notes = excluded.notes,
-         owner = excluded.owner, status = excluded.status, priority = excluded.priority, due = excluded.due,
+         owner = excluded.owner, status = excluded.status, priority = excluded.priority, start = excluded.start, due = excluded.due,
          repeat = excluded.repeat, anchor = excluded.anchor, links = excluded.links, checklist = excluded.checklist,
          pos = excluded.pos, version = excluded.version, deleted_at = null`,
-      t.id, t.projectId, t.title, t.notes, t.owner, t.status, t.priority, t.due, t.repeat, t.anchor,
+      t.id, t.projectId, t.title, t.notes, t.owner, t.status, t.priority, t.start, t.due, t.repeat, t.anchor,
       JSON.stringify(t.links), JSON.stringify(t.checklist), t.pos, (old?.version ?? 0) + 1);
     /* The history is written here, from what the database held, and not taken from the browser. */
     const projects = all("select id, name from projects");

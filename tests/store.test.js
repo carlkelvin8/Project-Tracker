@@ -167,3 +167,36 @@ test("mentions: whole names, the longest one that fits, and no email addresses",
   assert.deepEqual(find("me@ana.test @Anabel @ Ana"), []);
   assert.deepEqual(S.mentions("@", []), []);
 });
+
+test("timeline: bars in days from a Sunday, late and dateless tasks included", () => {
+  const task = (id, start, due, more) => ({ id, projectId: "p", title: id, start, due, ...more });
+  const s = S.parse(JSON.stringify({ projects: [{ id: "p", name: "P", due: "2026-03-20" }, { id: "q", name: "Q" }], tasks: [
+    task("none", "", ""), task("both", "2026-03-10", "2026-03-12"), task("due", "", "2026-03-11"), task("open", "2026-03-09", ""),
+    task("typo", "", "9999-01-01", { status: "done" }),
+  ] }));
+  const line = S.timeline(s, "2026-03-11", { finished: false });
+  assert.deepEqual([line.from, line.days, line.today], ["2026-03-01", 63, 10]); /* A Sunday */
+  assert.deepEqual(line.groups[0].rows.map((r) => [r.task.id, r.at, r.length]), [["open", 8, 3], ["both", 9, 3], ["due", 10, 1], ["none", undefined, undefined]]);
+  assert.deepEqual([line.groups[0].due, line.groups[1].rows], [19, []]);
+  const wide = S.timeline(s, "2026-03-11");
+  assert.ok(wide.days < 1200, "a mistyped year does not draw thousands of years");
+  assert.equal(S.timeline(s, "2026-03-11", { projectId: "q" }).groups.length, 1);
+});
+
+test("rescheduling moves a task or one of its ends, and never past the other", () => {
+  const t = { start: "2026-03-10", due: "2026-03-12", status: "todo" };
+  const dates = (task, ...how) => [S.reschedule(task, ...how, "2026-03-11")].map((r) => [r.start, r.due])[0];
+  assert.deepEqual(dates(t, "move", 20), ["2026-03-30", "2026-04-01"]);
+  assert.deepEqual(dates(t, "start", 9), ["2026-03-12", "2026-03-12"]);
+  assert.deepEqual(dates(t, "due", -9), ["2026-03-10", "2026-03-10"]);
+  assert.deepEqual(dates({ ...t, start: "" }, "move", 1), ["", "2026-03-13"]);
+  assert.deepEqual(dates({ ...t, start: "" }, "start", -2), ["2026-03-10", "2026-03-12"]);
+  assert.deepEqual(dates({ ...t, due: "" }, "due", 2), ["2026-03-10", "2026-03-13"]);
+});
+
+test("a repeat keeps the time there is to do it, and a start after the due date is dropped", () => {
+  const s = S.saveProject(S.empty(), { id: "p", name: "P" });
+  const done = S.saveTask(s, { id: "a", projectId: "p", title: "A", start: "2026-01-29", due: "2026-01-31", repeat: "monthly", status: "done" }, "2026-01-31");
+  assert.deepEqual([done.tasks[1].start, done.tasks[1].due], ["2026-02-26", "2026-02-28"]);
+  assert.equal(S.cleanTask({ start: "2026-02-02", due: "2026-02-01" }).start, "");
+});

@@ -52,6 +52,9 @@
     return /^\d{4}-\d{2}-\d{2}$/.test(value || "") && addDays(value, 0) === value ? value : "";
   }
 
+  const dayNumber = (iso) => Date.parse(`${iso}T00:00:00Z`) / 864e5;
+  const daysBetween = (a, b) => dayNumber(b) - dayNumber(a);
+
   const lastDay = (y, m) => new Date(y, m, 0).getDate();
   /* The next date after `today` in a repeat. `anchor` is the day of the month first chosen,
      so a task due on the 31st goes 31 Jan, 28 Feb, 31 Mar and does not get stuck on the 28th. */
@@ -80,7 +83,7 @@
   const list = (value) => (Array.isArray(value) ? value : []);
 
   /* A task's log holds comments, { at, comment }, and changes, { at, field, from, to }. Oldest first. */
-  const LOGGED = ["title", "projectId", "status", "owner", "priority", "due", "repeat"];
+  const LOGGED = ["title", "projectId", "status", "owner", "priority", "start", "due", "repeat"];
   function cleanLog(log) {
     return list(log)
       .filter((e) => e && !Number.isNaN(Date.parse(e.at)) && (text(e.comment) || [...LOGGED, "created", "file"].includes(e.field)))
@@ -117,6 +120,7 @@
   }
   const canSee = (person, project) => person.role === "admin" || !project.people || project.people.includes(person.id);
   function cleanTask(t) {
+    const [start, due] = [validDate(t.start), validDate(t.due)];
     return {
       id: text(t.id) || newId(),
       projectId: text(t.projectId),
@@ -125,7 +129,8 @@
       owner: text(t.owner),
       status: oneOf(STATUSES, t.status, "todo"),
       priority: oneOf(PRIORITIES, t.priority, "medium"),
-      due: validDate(t.due),
+      start: start && due && start > due ? "" : start,
+      due,
       repeat: oneOf(REPEATS, t.repeat, ""),
       anchor: Number.isInteger(t.anchor) && t.anchor > 0 && t.anchor < 32 ? t.anchor : 0,
       links: list(t.links).map(validLink).filter(Boolean),
@@ -176,9 +181,12 @@
     const old = before.tasks.find((t) => t.id === id);
     const task = after.tasks.find((t) => t.id === id);
     if (task.status !== "done" || !task.repeat || old?.status === "done") return after;
+    const upcoming = nextDue(task.due || today, task.repeat, today, task.anchor);
     const next = {
       ...task,
-      ...nextDue(task.due || today, task.repeat, today, task.anchor),
+      ...upcoming,
+      /* As many days to do it in as this time */
+      start: task.start && task.due ? addDays(upcoming.due, -daysBetween(task.start, task.due)) : "",
       id: newId(),
       status: "todo",
       checklist: task.checklist.map((item) => ({ ...item, done: false })),
@@ -193,7 +201,7 @@
       ? template[2].map((title) => ({ title }))
       : state.tasks
           .filter((t) => from === `project:${t.projectId}`)
-          .map((t) => ({ ...t, due: "", anchor: 0, status: "todo", checklist: t.checklist.map((i) => ({ ...i, done: false })) }));
+          .map((t) => ({ ...t, start: "", due: "", anchor: 0, status: "todo", checklist: t.checklist.map((i) => ({ ...i, done: false })) }));
     const added = rows.map((row) => ({ ...cleanTask({ ...row, id: "", projectId }), log: changes(state) }));
     return { ...state, tasks: [...state.tasks, ...added] };
   }
@@ -324,6 +332,46 @@
     return groups.map(([label, fits]) => ({ label, tasks: mine.filter(fits) })).filter((g) => g.tasks.length);
   }
 
+  /* The first and last day a task takes. With only one date, that day; a started one with no due date runs until today. */
+  function span(task, today) {
+    if (!task.start && !task.due) return undefined;
+    const start = task.start || task.due;
+    return [start, task.due || (task.status !== "done" && start < today ? today : start)];
+  }
+  /* A task moved by some days, or with only its first ("start") or last ("due") day moved. */
+  function reschedule(task, part, days, today) {
+    const [first, last] = span(task, today);
+    if (part === "start") return { ...task, start: [addDays(first, days), last].sort()[0], due: task.due || last };
+    if (part === "due") return { ...task, due: [addDays(last, days), first].sort()[1] };
+    return { ...task, start: task.start && addDays(task.start, days), due: task.due && addDays(task.due, days) };
+  }
+  /* Everything the timeline draws, in days from `from`, a Sunday. `days` is how many it shows, in whole weeks.
+     Dates more than three years away, most likely typing mistakes, are drawn at the edge. */
+  function timeline(state, today, { projectId, finished = true, atLeast = 56 } = {}) {
+    const [min, max] = [addDays(today, -1096), addDays(today, 1096)];
+    const within = (day) => (day < min ? min : day > max ? max : day);
+    const groups = state.projects
+      .filter((p) => !projectId || p.id === projectId)
+      .map((project) => ({
+        project,
+        rows: state.tasks
+          .filter((t) => t.projectId === project.id && (finished || t.status !== "done"))
+          .map((task) => ({ task, dates: span(task, today)?.map(within) }))
+          .sort((a, b) => (a.dates?.join() ?? "9999").localeCompare(b.dates?.join() ?? "9999")),
+      }));
+    const days = groups.flatMap(({ project, rows }) => [...rows.flatMap((r) => r.dates ?? []), ...(project.due ? [within(project.due)] : [])]).sort();
+    const first = [addDays(today, -7), days[0] ?? today].sort()[0];
+    const from = addDays(first, -((dayNumber(first) + 4) % 7)); /* 1 January 1970 was a Thursday. */
+    const to = [addDays(from, atLeast - 1), days.at(-1) ?? today].sort()[1];
+    return {
+      from, days: Math.ceil((daysBetween(from, to) + 8) / 7) * 7, today: daysBetween(from, today),
+      groups: groups.map(({ project, rows }) => ({
+        project, due: project.due ? daysBetween(from, within(project.due)) : undefined,
+        rows: rows.map(({ task, dates }) => (dates ? { task, at: daysBetween(from, dates[0]), length: daysBetween(...dates) + 1 } : { task })),
+      })),
+    };
+  }
+
   /* The dates a month page shows: whole weeks, Sunday first. `month` is YYYY-MM. */
   function monthDays(month) {
     const [y, m] = month.split("-").map(Number);
@@ -370,7 +418,7 @@
       ["ex-app", "Choose a reminder service", "todo", "medium", 12, "Ben"],
       ["ex-brand", "Collect signage measurements", "todo", "low", null, "Ana"],
     ].map(([projectId, title, status, priority, due, owner], i) => ({
-      id: `ex-${i}`, projectId, title, status, priority, owner, due: due === null ? "" : day(due),
+      id: `ex-${i}`, projectId, title, status, priority, owner, due: due === null ? "" : day(due), start: due === null ? "" : day(due - 3 - (i % 3) * 2),
     }));
     tasks[1].checklist = [
       { text: "List the fields", done: true },
@@ -387,7 +435,7 @@
 
   const api = {
     newId, canSee, cleanProject, cleanTask, changes, diff, revert,
-    STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, tasksFor, mentions, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
+    STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, tasksFor, mentions, daysBetween, span, reschedule, timeline, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
     removeProject, removeTask, moveTask, isOverdue, progress, dueSoon, filterTasks, example,
   };
   if (typeof module === "object" && module.exports) module.exports = api;

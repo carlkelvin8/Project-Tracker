@@ -149,13 +149,15 @@ test("the restore command refuses while the tracker runs, then replaces everythi
   assert.equal(replaceDatabase(places.file, full).tasks, 1);
 });
 
-test("a database from before projects could be limited still opens", (t) => {
+test("a database from an earlier version still opens", (t) => {
   const { file } = folder(t);
   open(file).close();
   const old = new DatabaseSync(file);
-  old.exec("alter table projects drop column people; insert into projects (id, name, client, about, phase, due, version) values ('p', 'P', '', '', 'active', '', 1)");
+  old.exec("insert into users (id, email, name, role, password) values (1, 'a@a.test', 'A', 'member', 'x'); alter table projects drop column people; alter table tasks drop column start; insert into projects (id, name, client, about, phase, due, version) values ('p', 'P', '', '', 'active', '', 1)");
   old.close();
   const db = open(file);
   assert.equal(db.state({ id: 1, role: "member" }).projects[0].people, null);
+  db.change({ id: 1, role: "member" }, [{ type: "task", row: { id: "a", projectId: "p", title: "A", start: "2026-01-02" } }]);
+  assert.equal(db.state({ id: 1, role: "member" }).tasks[0].start, "2026-01-02");
   db.close();
 });

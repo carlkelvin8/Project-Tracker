@@ -9,6 +9,7 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   that is yours or that you commented on
 - **All tasks**: search, and filter by status, owner and priority
 - **Calendar**: due dates by month; choose a day to add a task on it
+- **Timeline** (Gantt): when each task starts and is due, by project. Drag a bar to move it, or its ends to change one date
 - **Who has what**: open and overdue tasks for each owner
 - **Tasks** can have a checklist, web links, and a daily, weekly or monthly repeat. Finishing a repeating task adds the next one
 - **Comments and history** on each task: who said what and when, and who changed its status, owner, dates and more. People can remove their own comments; admins can remove any
