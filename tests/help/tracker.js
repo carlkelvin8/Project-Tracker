@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const S = require("../../store.js");
+const S = require("../../public/store.js");
 const { createApp } = require("../../server.js");
 
 /* Runs the clean-up last in, first out. t.after() goes the other way, and Windows will not delete

@@ -1,5 +1,5 @@
 const { browserTest, until, fits, assert } = require("./help.js");
-const S = require("../../store.js");
+const S = require("../../public/store.js");
 
 browserTest("the timeline: drag to reschedule, undo, zoom", async ({ p, setup }) => {
   await setup();

@@ -2,7 +2,7 @@
 "use strict";
 const { DatabaseSync, backup } = require("node:sqlite");
 const crypto = require("node:crypto");
-const S = require("./store.js");
+const S = require("./public/store.js");
 
 const SESSION_DAYS = 30;
 const KEEP_DELETED_DAYS = 30;

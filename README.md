@@ -86,7 +86,7 @@ npm run restore -- path/to/backup.db
 
 This brings back everything, accounts included. A database that is already there is moved aside, not deleted.
 
-**Moving from the earlier version**, which kept projects in the browser: open `index.html` the way you did before,
+**Moving from the earlier version**, which kept projects in the browser: open `public/index.html` in your browser,
 export the projects it offers, then sign in to the new one and import that file.
 
 **Forgotten passwords.** An admin can reset anyone else's under **People**. If no admin can sign in, run this on the
@@ -108,10 +108,11 @@ in this folder can do this, so keep that computer's own login safe.
 | `start.js` | Checks the Node version, reads `.env`, runs the command |
 | `setup.js` | Choosing where backups go |
 | `backups.js` | Making, checking and restoring backups |
-| `store.js` | Rules about projects and tasks, used by the page and the server |
-| `app.js` | Views, forms, drag and drop |
-| `sw.js`, `manifest.webmanifest` | Installing, and notifications outside the page |
-| `styles.css` | The theme; its colors are at the top |
+| `public/` | The page. Only this folder is ever sent to a browser |
+| `public/store.js` | Rules about projects and tasks, used by the page and the server |
+| `public/app.js` | Views, forms, drag and drop |
+| `public/sw.js`, `public/manifest.webmanifest` | Installing, and notifications outside the page |
+| `public/styles.css` | The theme; its colors are at the top |
 
 Run the tests with `npm test`. The browser tests, which click through the real page, need a browser once:
 
@@ -122,4 +123,4 @@ npm run test:browser
 ```
 
 The theme, logo mark and Izi pictures come from the `izip-marketing-agent` repository.
-The Anton and Manrope fonts are under the SIL Open Font License; see `assets/fonts`.
+The Anton and Manrope fonts are under the SIL Open Font License; see `public/assets/fonts`.

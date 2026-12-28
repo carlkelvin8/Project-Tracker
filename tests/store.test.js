@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const S = require("../store.js");
+const S = require("../public/store.js");
 
 const base = () =>
   S.parse(

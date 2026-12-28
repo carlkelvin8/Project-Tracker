@@ -12,7 +12,7 @@ browserTest("files are added, opened and removed", async ({ p, setup }) => {
     {
       name: "layout.webp",
       mimeType: "image/webp",
-      buffer: fs.readFileSync(require("node:path").join(__dirname, "../../assets/izi/izi-working.webp")),
+      buffer: fs.readFileSync(require("node:path").join(__dirname, "../../public/assets/izi/izi-working.webp")),
     },
     f("<i>brief.pdf", 2500000),
     f("big.zip", 10485761),

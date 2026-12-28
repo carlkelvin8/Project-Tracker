@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const S = require("../store.js");
+const S = require("../public/store.js");
 const { start, save, withSite } = require("./help/tracker.js");
 
 test("setup needs the code, and works once", async (t) => {

@@ -251,7 +251,7 @@ function createApp({ file, setupCode, backupDir }) {
   function page(req, res, url) {
     const name = url.pathname === "/" ? "/index.html" : url.pathname;
     if (!["GET", "HEAD"].includes(req.method) || !PUBLIC.test(name)) throw new Refused(404, "There is nothing here.");
-    const full = path.join(__dirname, name);
+    const full = path.join(__dirname, "public", name);
     if (!fs.existsSync(full)) throw new Refused(404, "There is nothing here.");
     const headers = { "Content-Type": TYPES[path.extname(name)], "Cache-Control": "no-cache" };
     if (/\.(html|js|css)$/.test(name)) return sendText(res, 200, fs.readFileSync(full, "utf8"), headers);
