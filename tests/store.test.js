@@ -200,3 +200,23 @@ test("a repeat keeps the time there is to do it, and a start after the due date 
   assert.deepEqual([done.tasks[1].start, done.tasks[1].due], ["2026-02-26", "2026-02-28"]);
   assert.equal(S.cleanTask({ start: "2026-02-02", due: "2026-02-01" }).start, "");
 });
+
+test("time is read the ways people write it", () => {
+  const read = { "1h 30m": 90, "1:30": 90, "90m": 90, "1.5h": 90, "1,5": 90, "2": 120, "2 hours 5 min": 125, "45 minutes": 45, "": 0, "soon": 0, "1:75": 0, "-1h": 0 };
+  for (const [typed, minutes] of Object.entries(read)) assert.equal(S.parseMinutes(typed), minutes, typed);
+  assert.deepEqual([0, 5, 60, 95].map(S.minutesText), ["0m", "5m", "1h", "1h 35m"]);
+});
+
+test("timesheets: weeks by day, months by week, one person or all", () => {
+  assert.deepEqual([S.period("week", "2026-03-11").from, S.period("week", "2026-03-11").to], ["2026-03-08", "2026-03-14"]);
+  const month = S.period("month", "2026-02-11");
+  assert.deepEqual(month.columns, [["2026-02-01", "2026-02-07"], ["2026-02-08", "2026-02-14"], ["2026-02-15", "2026-02-21"], ["2026-02-22", "2026-02-28"]]);
+  assert.deepEqual(S.period("month", "2026-05-31").columns.map((c) => c.map((d) => d.slice(8)).join("-")), ["01-02", "03-09", "10-16", "17-23", "24-30", "31-31"]);
+  const s = {
+    projects: [{ id: "p", name: "P" }, { id: "q", name: "Q" }],
+    tasks: [{ id: "a", projectId: "p", time: [{ id: 2, day: "2026-02-14", minutes: 30, by: "Ana" }, { id: 1, day: "2026-02-08", minutes: 15, by: "Ben" }, { id: 3, day: "2026-03-01", minutes: 99, by: "Ana" }] }, { id: "b", projectId: "q", time: [] }],
+  };
+  const sheet = S.timesheet(s, month.columns);
+  assert.deepEqual([sheet.groups.length, sheet.cells, sheet.total, sheet.people, sheet.entries.map((e) => e.id)], [1, [0, 45, 0, 0], 45, [["Ana", 30], ["Ben", 15]], [1, 2]]);
+  assert.equal(S.timesheet(s, month.columns, "Ben").total, 15);
+});

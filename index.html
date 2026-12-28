@@ -26,6 +26,7 @@
         </svg><b id="bell-count"></b>
       </a></div>
       <button type="button" class="more" data-act="more" aria-expanded="false" aria-controls="side-foot">More</button>
+      <div id="timer" hidden><button type="button" data-act="open-timer"></button><b role="timer"></b><button type="button" data-act="timer">Stop</button></div>
       <nav id="nav" aria-label="Main"></nav>
       <div class="side-foot" id="side-foot">
         <p id="who"></p>
@@ -75,15 +76,17 @@
             <label>Start date <input name="start" type="date" /></label>
             <label>Due date <input name="due" type="date" /></label>
             <fieldset class="wide"><legend>Priority</legend><div class="picks" data-picks="priority"></div></fieldset>
-            <label class="wide">Repeat <select name="repeat"></select></label>
+            <label>Estimate <input name="estimate" maxlength="20" autocomplete="off" placeholder="Like 2h 30m" /></label>
+            <label>Repeat <select name="repeat"></select></label>
           </div>
           <datalist id="owners"></datalist>
         </div>
         <div class="tabs" role="tablist" aria-label="Task details">
           <button type="button" role="tab" id="tab-notes" aria-controls="panel-notes" data-act="tab">Notes</button>
           <button type="button" role="tab" id="tab-checklist" aria-controls="panel-checklist" data-act="tab">Checklist <small></small></button>
-          <button type="button" role="tab" id="tab-links" aria-controls="panel-links" data-act="tab">Files &amp; links <small></small></button>
+          <button type="button" role="tab" id="tab-links" aria-controls="panel-links" data-act="tab">Files <small></small></button>
           <button type="button" role="tab" id="tab-activity" aria-controls="panel-activity" data-act="tab">Activity <small></small></button>
+          <button type="button" role="tab" id="tab-time" aria-controls="panel-time" data-act="tab">Time <small></small></button>
         </div>
         <div class="detail">
           <div role="tabpanel" id="panel-notes" aria-labelledby="tab-notes">
@@ -103,6 +106,19 @@
             <textarea name="comment" rows="1" maxlength="4000" aria-label="Add a comment. Type @ to notify someone" placeholder="Add a comment. Type @ to notify someone." role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mentions"></textarea>
             <ul id="mentions" role="listbox" aria-label="People to notify" hidden></ul>
             <ol id="log" aria-label="Comments and history"></ol>
+          </div>
+          <div role="tabpanel" id="panel-time" aria-labelledby="tab-time">
+            <p id="time-later">Save the task first. Then you can track time on it.</p>
+            <div id="time-now">
+              <div class="clock"><button type="button" class="btn" data-act="timer" id="timer-button"></button><p id="time-total"></p></div>
+              <div class="time-add">
+                <input id="time-amount" maxlength="20" autocomplete="off" aria-label="Time spent" placeholder="1h 30m" />
+                <input id="time-day" type="date" aria-label="On which day" />
+                <input id="time-note" maxlength="200" autocomplete="off" aria-label="What you did, optional" placeholder="What you did (optional)" />
+                <button type="button" class="btn quiet" data-act="add-time">Add</button>
+              </div>
+              <ul id="times" aria-label="Time so far"></ul>
+            </div>
           </div>
         </div>
         <p class="form-error" role="alert"></p>
@@ -140,7 +156,7 @@
           <p class="name" id="restore-when"></p>
           <p id="restore-what"></p>
         </div>
-        <div class="detail"><p>Projects, tasks, comments and files go back to how they were then, for everyone. Accounts and passwords stay as they are now. The tracker as it is now is backed up first, so you can come back to it.</p></div>
+        <div class="detail"><p>Projects, tasks, comments, files and time go back to how they were then, for everyone. Accounts and passwords stay as they are now. The tracker as it is now is backed up first, so you can come back to it.</p></div>
         <p class="form-error" role="alert"></p>
         <div class="dialog-foot">
           <button type="button" class="btn quiet" data-act="close">Cancel</button>

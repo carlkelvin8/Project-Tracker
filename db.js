@@ -74,6 +74,18 @@ const SCHEMA = `
     at text not null,
     seen integer not null default 0
   );
+  create table if not exists times (
+    id integer primary key,
+    task_id text not null references tasks(id) on delete cascade,
+    user_id integer not null references users(id),
+    day text not null, minutes integer not null, note text not null default ''
+  );
+  create index if not exists times_task on times(task_id);
+  create table if not exists timers (
+    user_id integer primary key references users(id),
+    task_id text not null references tasks(id) on delete cascade,
+    started text not null
+  );
   create index if not exists notices_user on notices(user_id);
   create index if not exists notices_task on notices(task_id);
   create index if not exists notices_log on notices(log_id);
@@ -121,6 +133,7 @@ function open(file) {
   };
   addColumn("projects", "people", "text");
   addColumn("tasks", "start", "text not null default ''");
+  addColumn("tasks", "estimate", "integer not null default 0");
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -265,7 +278,7 @@ function open(file) {
 
   /* ---- Projects and tasks ---- */
   const toTask = ({ project_id, links, checklist, deleted_at, ...row }) => ({
-    ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), log: [], files: [],
+    ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), log: [], files: [], time: [], spent: 0,
   });
   function state(user) {
     const projects = all("select id, name, client, about, phase, due, people, version from projects where deleted_at is null order by rowid")
@@ -288,10 +301,19 @@ function open(file) {
        where t.deleted_at is null order by f.id`)) {
       byId.get(f.task_id)?.files.push({ id: f.id, name: f.name, size: f.size, by: f.by, mine: f.user_id === user.id });
     }
+    /* Everyone sees how long a task took. Who worked when is for admins, and for the person. */
+    for (const e of all("select t.*, u.name as by from times t join users u on u.id = t.user_id order by t.day desc, t.id desc")) {
+      const task = byId.get(e.task_id);
+      if (!task) continue;
+      task.spent += e.minutes;
+      const mine = e.user_id === user.id;
+      if (mine || user.role === "admin") task.time.push({ id: e.id, day: e.day, minutes: e.minutes, note: e.note, by: e.by, mine });
+    }
     const people = all("select id, name, email, role, active from users order by name collate nocase").map((p) =>
       user.role === "admin" ? { ...p, active: p.active === 1 } : { id: p.id, name: p.name, role: p.role, active: p.active === 1 });
     return {
-      rev, me: user, people, tasks, projects, notices: notices(user).filter((n) => byId.has(n.taskId)),
+      rev, me: user, people, tasks, projects, timer: get("select task_id as taskId, started from timers where user_id = ?", user.id) ?? null,
+      notices: notices(user).filter((n) => byId.has(n.taskId)),
     };
   }
 
@@ -370,13 +392,13 @@ function open(file) {
     const old = get("select * from tasks where id = ?", t.id);
     if (old && !projectSeenBy(user, old.project_id)) throw notHere("task");
     checkVersion(old, { ...op, row: t }, "task");
-    run(`insert into tasks (id, project_id, title, notes, owner, status, priority, start, due, repeat, anchor, links, checklist, pos, version)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    run(`insert into tasks (id, project_id, title, notes, owner, status, priority, start, due, estimate, repeat, anchor, links, checklist, pos, version)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict (id) do update set project_id = excluded.project_id, title = excluded.title, notes = excluded.notes,
-         owner = excluded.owner, status = excluded.status, priority = excluded.priority, start = excluded.start, due = excluded.due,
+         owner = excluded.owner, status = excluded.status, priority = excluded.priority, start = excluded.start, due = excluded.due, estimate = excluded.estimate,
          repeat = excluded.repeat, anchor = excluded.anchor, links = excluded.links, checklist = excluded.checklist,
          pos = excluded.pos, version = excluded.version, deleted_at = null`,
-      t.id, t.projectId, t.title, t.notes, t.owner, t.status, t.priority, t.start, t.due, t.repeat, t.anchor,
+      t.id, t.projectId, t.title, t.notes, t.owner, t.status, t.priority, t.start, t.due, t.estimate, t.repeat, t.anchor,
       JSON.stringify(t.links), JSON.stringify(t.checklist), t.pos, (old?.version ?? 0) + 1);
     /* The history is written here, from what the database held, and not taken from the browser. */
     const projects = all("select id, name from projects");
@@ -448,6 +470,45 @@ function open(file) {
     rev += 1;
   }
 
+  /* ---- Time. The day comes from the browser, because the server may be in another time zone. ---- */
+  const DAY = 24 * 60;
+  const dayOf = (value) => S.validDate(value) || S.isoDate(new Date());
+  function addTime(user, taskId, input) {
+    liveTask(user, taskId);
+    if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > DAY) throw new Refused(400, "Enter a time of up to 24 hours, like 1h 30m.");
+    const note = typeof input.note === "string" ? input.note.trim().slice(0, 200) : "";
+    run("insert into times (task_id, user_id, day, minutes, note) values (?, ?, ?, ?, ?)", taskId, user.id, dayOf(input.day), input.minutes, note);
+    rev += 1;
+  }
+  function removeTime(user, id) {
+    const entry = get("select user_id from times where id = ?", id);
+    if (!entry) return;
+    if (entry.user_id !== user.id && user.role !== "admin") throw new Refused(403, "You can remove only your own time.");
+    run("delete from times where id = ?", id);
+    rev += 1;
+  }
+  /* Returns what it added. Less than half a minute is a wrong click, and more than a day is a forgotten timer. */
+  function endTimer(user, day) {
+    const timer = get("select task_id, started from timers where user_id = ?", user.id);
+    if (!timer) return undefined;
+    const passed = Math.round((Date.now() - Date.parse(timer.started)) / 60e3);
+    const minutes = Math.max(0, Math.min(passed, DAY));
+    if (minutes) run("insert into times (task_id, user_id, day, minutes) values (?, ?, ?, ?)", timer.task_id, user.id, dayOf(day), minutes);
+    run("delete from timers where user_id = ?", user.id);
+    return { taskId: timer.task_id, minutes, tooLong: passed > DAY };
+  }
+  /* One at a time: starting another stops the first. */
+  function setTimer(user, taskId, day) {
+    if (taskId) liveTask(user, taskId);
+    const stopped = together(() => {
+      const ended = endTimer(user, day);
+      if (taskId) run("insert into timers values (?, ?, ?)", user.id, taskId, now());
+      return ended;
+    });
+    rev += 1;
+    return stopped;
+  }
+
   /* Adds what a backup has and the tracker does not. Nothing already here is replaced. */
   function importBackup(user, json) {
     adminOnly(user);
@@ -502,8 +563,8 @@ function open(file) {
       together(() => {
         /* Higher than any version an open page may hold, so none of them can save over what was restored. */
         const bump = Math.max(...["projects", "tasks"].map((t) => get(`select max(version) as v from main.${t}`).v ?? 0)) + 1;
-        for (const table of ["files", "log", "tasks", "projects"]) run(`delete from main.${table}`);
-        for (const table of ["projects", "tasks", "log", "files"]) {
+        for (const table of ["files", "log", "times", "tasks", "projects"]) run(`delete from main.${table}`);
+        for (const table of ["projects", "tasks", "log", "files", "times"]) {
           const columns = all(`select name from pragma_table_info('${table}')`).map((c) => c.name);
           const values = columns.map((c) => (c === "version" ? `version + ${bump}` : c));
           run(`insert into main.${table} (${columns}) select ${values} from copy.${table} order by rowid`);
@@ -517,7 +578,7 @@ function open(file) {
 
   return {
     copyTo, restoreFrom, isEmpty, setup, login, logout, userOf, changePassword, addPerson, changePerson, recover, passwordMark,
-    state, change, markSeen, importBackup, addFile, readFile, removeFile, rev: () => rev, close: () => db.close(),
+    state, change, markSeen, importBackup, addFile, readFile, removeFile, addTime, removeTime, setTimer, rev: () => rev, close: () => db.close(),
   };
 }
 

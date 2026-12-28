@@ -55,6 +55,20 @@
   const dayNumber = (iso) => Date.parse(`${iso}T00:00:00Z`) / 864e5;
   const daysBetween = (a, b) => dayNumber(b) - dayNumber(a);
 
+  /* "1h 30m", "1:30", "90m", "1.5h" and "1.5" are all 90. Anything else is 0. */
+  function parseMinutes(value) {
+    const typed = String(value).trim().toLowerCase().replace(",", ".");
+    const clock = /^(\d+):([0-5]\d)$/.exec(typed);
+    if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+    if (/^\d+(\.\d+)?$/.test(typed)) return Math.round(Number(typed) * 60);
+    const parts = /^(?:(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?))?\s*(?:(\d+)\s*(?:m|mins?|minutes?))?$/.exec(typed);
+    return parts ? Math.round(Number(parts[1] ?? 0) * 60) + Number(parts[2] ?? 0) : 0;
+  }
+  function minutesText(minutes) {
+    const [h, m] = [Math.floor(minutes / 60), minutes % 60];
+    return [h && `${h}h`, (m || !h) && `${m}m`].filter(Boolean).join(" ");
+  }
+
   const lastDay = (y, m) => new Date(y, m, 0).getDate();
   /* The next date after `today` in a repeat. `anchor` is the day of the month first chosen,
      so a task due on the 31st goes 31 Jan, 28 Feb, 31 Mar and does not get stuck on the 28th. */
@@ -83,7 +97,7 @@
   const list = (value) => (Array.isArray(value) ? value : []);
 
   /* A task's log holds comments, { at, comment }, and changes, { at, field, from, to }. Oldest first. */
-  const LOGGED = ["title", "projectId", "status", "owner", "priority", "start", "due", "repeat"];
+  const LOGGED = ["title", "projectId", "status", "owner", "priority", "start", "due", "estimate", "repeat"];
   function cleanLog(log) {
     return list(log)
       .filter((e) => e && !Number.isNaN(Date.parse(e.at)) && (text(e.comment) || [...LOGGED, "created", "file"].includes(e.field)))
@@ -99,7 +113,8 @@
     if (!old) return [{ at, field: "created", from: "", to: "" }];
     /* Keep the project's name, not its id: the project may be gone when someone reads this. */
     const shown = (field, value) =>
-      field === "projectId" ? (state.projects.find((p) => p.id === value)?.name ?? "") : value;
+      field === "projectId" ? (state.projects.find((p) => p.id === value)?.name ?? "")
+      : field === "estimate" ? (value ? minutesText(value) : "") : value;
     return LOGGED.filter((field) => old[field] !== task[field]).map((field) => ({
       at, field, from: shown(field, old[field]), to: shown(field, task[field]),
     }));
@@ -131,6 +146,7 @@
       priority: oneOf(PRIORITIES, t.priority, "medium"),
       start: start && due && start > due ? "" : start,
       due,
+      estimate: Number.isInteger(t.estimate) && t.estimate > 0 && t.estimate < 1e6 ? t.estimate : 0, /* In minutes */
       repeat: oneOf(REPEATS, t.repeat, ""),
       anchor: Number.isInteger(t.anchor) && t.anchor > 0 && t.anchor < 32 ? t.anchor : 0,
       links: list(t.links).map(validLink).filter(Boolean),
@@ -243,7 +259,7 @@
         if (places[i] <= low || places[i] >= high) crowded = true;
       }
     });
-    const op = (type, { log, files, restore, ...row }) => ({ type, row, ...(restore ? { restore } : {}) });
+    const op = (type, { log, files, time, spent, restore, ...row }) => ({ type, row, ...(restore ? { restore } : {}) });
     return [
       ...next.projects.filter((p) => !same(p)).map((p) => op("project", p)),
       ...next.tasks.flatMap((t, i) => {
@@ -372,6 +388,45 @@
     };
   }
 
+  /* The week or month around a day, and the columns its timesheet has: days, or weeks cut off at the month's ends. */
+  function period(kind, day) {
+    const weekStart = (d) => addDays(d, -((dayNumber(d) + 4) % 7));
+    if (kind === "week") {
+      const from = weekStart(day);
+      return { from, to: addDays(from, 6), columns: Array.from({ length: 7 }, (_, i) => [addDays(from, i), addDays(from, i)]) };
+    }
+    const [y, m] = day.split("-").map(Number);
+    const [from, to] = [isoDate(new Date(y, m - 1, 1)), isoDate(new Date(y, m, 0))];
+    const columns = [];
+    for (let start = from; start <= to; start = addDays(columns.at(-1)[1], 1)) {
+      columns.push([start, [addDays(weekStart(start), 6), to].sort()[0]]);
+    }
+    return { from, to, columns };
+  }
+  /* Minutes for each task in each column, by project. `person` is a name, or "" for everyone. */
+  function timesheet(state, columns, person = "") {
+    const [from, to] = [columns[0][0], columns.at(-1)[1]];
+    const sum = (list) => list.reduce((a, b) => a + b, 0);
+    const add = (rows) => columns.map((_, i) => sum(rows.map((r) => r.cells[i])));
+    const entries = state.tasks.flatMap((task) => (task.time || [])
+      .filter((e) => e.day >= from && e.day <= to && (!person || e.by === person)).map((e) => ({ ...e, task })));
+    const groups = state.projects.map((project) => {
+      const rows = state.tasks.filter((t) => t.projectId === project.id && entries.some((e) => e.task === t)).map((task) => {
+        const cells = columns.map(([a, b]) => sum(entries.filter((e) => e.task === task && e.day >= a && e.day <= b).map((e) => e.minutes)));
+        return { task, cells, total: sum(cells) };
+      });
+      const cells = add(rows);
+      return { project, rows, cells, total: sum(cells) };
+    }).filter((g) => g.rows.length);
+    const people = new Map();
+    for (const e of entries) people.set(e.by, (people.get(e.by) ?? 0) + e.minutes);
+    const cells = add(groups);
+    return {
+      groups, cells, total: sum(cells), people: [...people].sort((a, b) => b[1] - a[1]),
+      entries: entries.sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id),
+    };
+  }
+
   /* The dates a month page shows: whole weeks, Sunday first. `month` is YYYY-MM. */
   function monthDays(month) {
     const [y, m] = month.split("-").map(Number);
@@ -435,7 +490,7 @@
 
   const api = {
     newId, canSee, cleanProject, cleanTask, changes, diff, revert,
-    STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, tasksFor, mentions, daysBetween, span, reschedule, timeline, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
+    STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, tasksFor, mentions, daysBetween, span, reschedule, timeline, parseMinutes, minutesText, period, timesheet, validDate, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
     removeProject, removeTask, moveTask, isOverdue, progress, dueSoon, filterTasks, example,
   };
   if (typeof module === "object" && module.exports) module.exports = api;

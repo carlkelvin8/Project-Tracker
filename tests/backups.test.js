@@ -68,15 +68,16 @@ test("restoring brings back work, files and comments, and can itself be taken ba
   assert.deepEqual(back.data.projects.map((p) => p.name), ["Newer"]);
 });
 
-test("restoring clears notifications, which may be about things that are gone", async (t) => {
+test("restoring keeps time, and clears notifications, which may be about things that are gone", async (t) => {
   const { admin, join } = await start(t, folder(t));
   const ben = await join("Ben");
   await save(admin, (s) => S.saveTask(withSite(s), { id: "b", projectId: "p", title: "B", owner: "Ben", comment: "@Ben hi" }));
+  await ben("POST", "/api/tasks/b/time", { minutes: 5 });
   assert.equal((await ben("GET", "/api/state")).data.notices.length, 2);
   const { data } = await admin("POST", "/api/backups");
   assert.equal((await admin("POST", `/api/backups/${data.backups[0].name}/restore`)).status, 200);
   const after = (await ben("GET", "/api/state")).data;
-  assert.deepEqual([after.tasks.length, after.notices.length], [2, 0]);
+  assert.deepEqual([after.tasks.length, after.notices.length, after.tasks[1].spent], [2, 0, 5]);
 });
 
 test("restoring does not give back access that was removed", async (t) => {
@@ -153,7 +154,7 @@ test("a database from an earlier version still opens", (t) => {
   const { file } = folder(t);
   open(file).close();
   const old = new DatabaseSync(file);
-  old.exec("insert into users (id, email, name, role, password) values (1, 'a@a.test', 'A', 'member', 'x'); alter table projects drop column people; alter table tasks drop column start; insert into projects (id, name, client, about, phase, due, version) values ('p', 'P', '', '', 'active', '', 1)");
+  old.exec("insert into users (id, email, name, role, password) values (1, 'a@a.test', 'A', 'member', 'x'); alter table projects drop column people; alter table tasks drop column start; alter table tasks drop column estimate; insert into projects (id, name, client, about, phase, due, version) values ('p', 'P', '', '', 'active', '', 1)");
   old.close();
   const db = open(file);
   assert.equal(db.state({ id: 1, role: "member" }).projects[0].people, null);

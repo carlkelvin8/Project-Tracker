@@ -10,12 +10,14 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **All tasks**: search, and filter by status, owner and priority
 - **Calendar**: due dates by month; choose a day to add a task on it
 - **Timeline** (Gantt): when each task starts and is due, by project. Drag a bar to move it, or its ends to change one date
+- **Time**: start a timer on a task or type in what it took, next to an estimate. See it by week or month and download it
+  for a spreadsheet. Everyone sees the total for a task; who worked when is for admins, and for the person
 - **Who has what**: open and overdue tasks for each owner
 - **Tasks** can have a checklist, web links, and a daily, weekly or monthly repeat. Finishing a repeating task adds the next one
 - **Comments and history** on each task: who said what and when, and who changed its status, owner, dates and more. People can remove their own comments; admins can remove any
 - **Files** on each task, up to 10 MB each. People can remove the files they added; admins can remove any
 - **Templates**: start a project from a built-in one, or copy the tasks of any project
-- **Client report** for each project, to print or save as PDF. It leaves out owners, notes, comments, files, links and priorities
+- **Client report** for each project, to print or save as PDF. It leaves out owners, notes, comments, files, links, priorities and time
 - **Shared**: everyone signs in to the same projects, and sees changes as they happen. If two people edit the same task, the second is told before anything is replaced
 - **Access**: a project is for everyone, or only for the people an admin picks. Admins see all of them
 - **Roles**: members can add and change projects and tasks. Admins can also delete projects, import backups and manage people
@@ -47,8 +49,8 @@ put it behind a web server that adds `https` and sends `X-Forwarded-Proto: https
 ## Where the data lives
 
 Everything is in one SQLite file, `data/tracker.db`, which git ignores. Deleted projects and tasks leave it for good
-after 30 days. **Export a backup** saves only the projects and tasks as JSON, without the accounts or the attached
-files; importing one adds what is missing and replaces nothing. A project that was limited to some people comes in for
+after 30 days. **Export a backup** saves only the projects and tasks as JSON, without the accounts, attached files
+or tracked time; importing one adds what is missing and replaces nothing. A project that was limited to some people comes in for
 admins only, until one of them picks the people again.
 
 ## Backups
@@ -67,7 +69,7 @@ npm run setup
 It copies the backups made so far and saves the choice in `.env`. To name a folder yourself, use
 `npm run setup -- "path/to/folder"`. Backups include the accounts, so choose a folder that only you can open.
 
-**Restoring in the app** brings back projects, tasks, comments and files. Accounts stay as they are now. The current
+**Restoring in the app** brings back projects, tasks, comments, files and time. Accounts stay as they are now. The current
 state is backed up first.
 
 **If the server or its disk is gone**, set it up again, and before starting it run:

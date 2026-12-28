@@ -306,3 +306,40 @@ test("only admins choose who sees a project", async (t) => {
   await elsewhere("POST", "/api/import", JSON.stringify(data));
   assert.deepEqual((await elsewhere("GET", "/api/state")).data.projects.map((p) => p.people), [[], null]);
 });
+
+test("time: added, timed, limited to what each person may see, and removed", async (t) => {
+  const { admin, join } = await start(t);
+  const ben = await join("Ben");
+  const task = async (call, id = "a") => (await call("GET", "/api/state")).data.tasks.find((x) => x.id === id);
+  await save(admin, (s) => S.saveTask(withSite(s), { id: "b", projectId: "p", title: "B" }));
+  assert.equal((await ben("POST", "/api/tasks/a/time", { minutes: 90, day: "2026-03-01", note: "Draft" })).status, 200);
+  await admin("POST", "/api/tasks/a/time", { minutes: 10, day: "nonsense" });
+  for (const minutes of [0, -5, 1.5, 1441, "60"]) assert.equal((await ben("POST", "/api/tasks/a/time", { minutes })).status, 400);
+  assert.equal((await ben("POST", "/api/tasks/nope/time", { minutes: 5 })).status, 404);
+  assert.deepEqual([(await task(admin)).time.length, (await task(ben)).time.map((e) => [e.minutes, e.day, e.note]), (await task(ben)).spent], [2, [[90, "2026-03-01", "Draft"]], 100]);
+  const anas = (await task(admin)).time.find((e) => e.by === "Ana");
+  assert.equal((await ben("DELETE", `/api/time/${anas.id}`)).status, 403);
+
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  await ben("POST", "/api/timer", { taskId: "a" });
+  t.mock.timers.tick(25 * 60e3);
+  const next = (await ben("POST", "/api/timer", { taskId: "b", day: "2026-03-02" })).data;
+  assert.deepEqual([next.stopped, next.timer.taskId], [{ taskId: "a", minutes: 25, tooLong: false }, "b"]);
+  t.mock.timers.tick(20e3);
+  assert.deepEqual((await ben("POST", "/api/timer", {})).data.stopped.minutes, 0, "a wrong click");
+  assert.equal((await task(ben, "b")).time.length, 0);
+  await ben("POST", "/api/timer", { taskId: "b" });
+  t.mock.timers.tick(3 * 864e5);
+  const long = (await ben("POST", "/api/timer", {})).data;
+  assert.deepEqual([long.stopped.minutes, long.stopped.tooLong, long.timer], [1440, true, null]);
+  assert.equal((await ben("POST", "/api/timer", {})).data.stopped, undefined);
+
+  await admin("DELETE", `/api/time/${(await task(admin)).time.find((e) => e.minutes === 90).id}`);
+  assert.equal((await task(ben)).spent, 35);
+  /* Saving the task leaves its time alone, and the estimate is in the history. */
+  await save(ben, (s) => S.saveTask(s, { ...s.tasks[0], estimate: 120 }));
+  assert.deepEqual([(await task(ben)).spent, (await task(ben)).estimate, (await task(ben)).log.at(-1).to], [35, 120, "2h"]);
+  await save(admin, (s) => S.saveProject(s, { ...s.projects[0], people: [] }));
+  assert.equal((await ben("POST", "/api/tasks/a/time", { minutes: 5 })).status, 404);
+  assert.equal((await ben("POST", "/api/timer", { taskId: "a" })).status, 404);
+});

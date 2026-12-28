@@ -195,6 +195,19 @@ function createApp({ file, setupCode, backupDir }) {
       send(res, 200, {});
       return tellEveryone();
     }
+    if (route === "POST /api/timer") {
+      const { taskId, day } = await json(req);
+      const stopped = db.setTimer(user, typeof taskId === "string" ? taskId : undefined, day);
+      send(res, 200, { ...stateFor(user), stopped });
+      return tellEveryone();
+    }
+    const time = /^(?:POST \/api\/tasks\/([\w-]+)\/time|DELETE \/api\/time\/(\d+))$/.exec(route);
+    if (time) {
+      if (time[1]) db.addTime(user, time[1], await json(req));
+      else db.removeTime(user, Number(time[2]));
+      send(res, 200, stateFor(user));
+      return tellEveryone();
+    }
     const file = /^(GET|DELETE) \/api\/files\/(\d+)$/.exec(route);
     if (file?.[1] === "GET") {
       const { name, data } = db.readFile(user, Number(file[2]));

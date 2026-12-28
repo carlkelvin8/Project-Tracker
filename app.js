@@ -10,6 +10,7 @@
   let me = null;
   let rev = 0;
   let notices = [];
+  let timer = null; /* { taskId, started } while mine is running */
   let gate = "loading";
   const isAdmin = () => me?.role === "admin";
   const filters = { query: "", status: "open", priority: "", owner: "" };
@@ -60,6 +61,8 @@
       const fresh = notices.loaded ? data.notices.filter((n) => n.id > last && !n.seen) : [];
       notices = Object.assign(data.notices, { loaded: true });
       state = { version: 1, projects: data.projects, tasks: data.tasks, people: data.people };
+      timer = data.timer;
+      showTimer();
       if (fresh.length) announce(fresh);
     }
     render();
@@ -194,7 +197,7 @@
     if (hash.startsWith("#/timeline/")) return { view: "timeline", id: decodeURIComponent(hash.slice(11)) };
     if (hash === "#/people" && isAdmin()) return { view: "people" };
     if (hash === "#/backups" && isAdmin()) return { view: "backups" };
-    return { view: { "#/inbox": "inbox", "#/mine": "mine", "#/tasks": "tasks", "#/calendar": "calendar", "#/timeline": "timeline" }[hash] || "overview" };
+    return { view: { "#/inbox": "inbox", "#/mine": "mine", "#/tasks": "tasks", "#/calendar": "calendar", "#/timeline": "timeline", "#/time": "time" }[hash] || "overview" };
   };
 
   function nav(current) {
@@ -209,6 +212,7 @@
       link("#/tasks", "All tasks", current.view === "tasks", open(state.tasks)) +
       link("#/calendar", "Calendar", current.view === "calendar") +
       link("#/timeline", "Timeline", current.view === "timeline" && !current.id) +
+      link("#/time", "Time", current.view === "time") +
       (isAdmin() ? link("#/people", "People", current.view === "people") + link("#/backups", "Backups", current.view === "backups") : "") +
       (state.projects.length
         ? `<select class="jump" aria-label="Go to a project">${options(
@@ -315,6 +319,116 @@
       ${[...state.tasks, ...state.projects].some((x) => x.due.startsWith(month)) ? "" : '<p class="blank phone-only">Nothing is due this month.</p>'}
       <ol class="month">${cells.join("")}</ol>`;
   }
+
+  /* ---- Time ---- */
+  const spentText = (t) => (t.estimate ? `${S.minutesText(t.spent)} of ${S.minutesText(t.estimate)}` : S.minutesText(t.spent));
+  const sheet = { kind: "week", day: today(), person: undefined };
+  const sheetPerson = () => (isAdmin() ? (sheet.person ?? "") : me.name);
+  function timeView() {
+    const { from, to, columns } = S.period(sheet.kind, sheet.day);
+    const found = S.timesheet(state, columns, sheetPerson());
+    const cell = (minutes) => `<td>${minutes ? S.minutesText(minutes) : ""}</td>`;
+    const dayName = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+    const heads = columns.map(([a, b]) => (sheet.kind === "week" ? dayName(a) : a === b ? Number(a.slice(8)) : `${Number(a.slice(8))} to ${Number(b.slice(8))}`));
+    const title = sheet.kind === "week" ? `${dateText(from)} to ${dateText(to)}`
+      : new Date(`${from}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    const everyone = [...new Set([...state.people.filter((p) => p.active).map((p) => p.name), ...state.tasks.flatMap((t) => t.time.map((e) => e.by))])];
+    const most = found.people[0]?.[1];
+    return `<header class="page-head"><div><h1>Time</h1><p class="facts"><span>${esc(title)}</span><span>${S.minutesText(found.total)} in all</span></p></div><div class="actions">
+        ${isAdmin() ? `<select id="sheet-person" aria-label="Person">${options([["", "Everyone"], ...everyone.map((n) => [n, n])], sheetPerson())}</select>` : ""}
+        <div class="switch" role="group" aria-label="Period">${["week", "month"].map((k) => `<button type="button" data-act="sheet-kind" data-kind="${k}" aria-pressed="${k === sheet.kind}">${k === "week" ? "Week" : "Month"}</button>`).join("")}</div>
+        <button type="button" class="btn quiet" data-act="sheet-step" data-step="-1">Previous</button>
+        <button type="button" class="btn quiet" data-act="sheet-step" data-step="1">Next</button>
+        <button type="button" class="btn primary" data-act="sheet-csv"${found.total ? "" : " disabled"}>Download</button></div></header>
+      ${found.total ? `<div class="sheet-box" tabindex="0" role="region" aria-label="Timesheet"><table class="timesheet"><thead><tr><th scope="col">Task</th>${heads.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}<th scope="col">Total</th></tr></thead>
+        ${found.groups.map((g) => `<tbody><tr class="sum"><th scope="rowgroup">${esc(g.project.name)}</th>${g.cells.map(cell).join("")}${cell(g.total)}</tr>
+          ${g.rows.map((r) => `<tr><th scope="row"><button type="button" data-act="edit-task" data-id="${esc(r.task.id)}" data-tab="time">${esc(r.task.title)}</button></th>${r.cells.map(cell).join("")}${cell(r.total)}</tr>`).join("")}</tbody>`).join("")}
+        <tfoot><tr><th scope="row">All</th>${found.cells.map(cell).join("")}${cell(found.total)}</tr></tfoot></table></div>
+      ${isAdmin() && !sheetPerson() ? `<section class="group"><h2>By person</h2><ul class="rows load">${found.people.map(([name, minutes]) => `<li><button type="button" data-act="sheet-person" data-person="${esc(name)}">
+        <span>${esc(name)}</span><span class="bar"><i style="width:${(minutes / most) * 100}%"></i></span><span>${S.minutesText(minutes)}</span></button></li>`).join("")}</ul></section>` : ""}`
+        : '<p class="blank">No time here yet. Open a task and go to Time, to start a timer or to add time you already spent.</p>'}`;
+  }
+  /* A spreadsheet runs a cell that starts with one of these as a formula, so a quote goes in front. */
+  const csvCell = (value) => `"${String(value).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+  function sheetCsv() {
+    const { from, to, columns } = S.period(sheet.kind, sheet.day);
+    const rows = S.timesheet(state, columns, sheetPerson()).entries.map((e) => {
+      const p = projectOf(e.task.projectId);
+      return [e.day, e.by, p.client, p.name, e.task.title, e.note, (e.minutes / 60).toFixed(2)];
+    });
+    const csv = [["Date", "Person", "Client", "Project", "Task", "Note", "Hours"], ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+    download(`\uFEFF${csv}\r\n`, `time-${from}-to-${to}.csv`, "text/csv"); /* The mark tells Excel that it is UTF-8. */
+  }
+
+  const elapsed = () => Math.max(0, Math.floor((Date.now() - Date.parse(timer.started)) / 60e3));
+  const clock = () => `${Math.floor(elapsed() / 60)}:${String(elapsed() % 60).padStart(2, "0")}`;
+  function showTimer() {
+    const box = $("#timer");
+    box.hidden = !timer;
+    if (!timer) return;
+    box.children[0].textContent = state.tasks.find((t) => t.id === timer.taskId)?.title ?? "A task that is not here any more";
+    box.children[1].textContent = clock();
+    if (editing?.id === timer.taskId) $("#timer-button").textContent = `Stop the timer, ${clock()}`;
+  }
+  setInterval(showTimer, 10000);
+  /* Starts one on a task, or without a task, stops the one that runs. */
+  const setTimer = (taskId) => inTurn(async () => {
+    const res = await api("POST", "/api/timer", { taskId, day: today() });
+    if (!res.ok) return timeError(res.error);
+    take(res);
+    showTimes();
+    const { stopped } = res;
+    if (!stopped) return;
+    const task = state.tasks.find((t) => t.id === stopped.taskId);
+    toast(!stopped.minutes ? "Timer stopped. Less than a minute is not counted."
+      : `${stopped.tooLong ? "The timer ran for more than a day, so only 24h was added" : `${S.minutesText(stopped.minutes)} added`}${task ? ` to "${task.title}"` : ""}.`,
+    task && stopped.minutes ? () => openForm("task", task, "time") : undefined, "Open");
+  });
+  /* In the open form if there is one, because it covers the messages at the bottom. */
+  function timeError(words) {
+    if ($("#task-dialog").open) $("#task-form .form-error").textContent = words;
+    else toast(words);
+    return words;
+  }
+  /* Time is saved right away, not with the rest of the form. */
+  function showTimes() {
+    if (!editing) return;
+    const task = state.tasks.find((t) => t.id === editing.id);
+    $("#time-later").hidden = Boolean(task);
+    $("#time-now").hidden = !task;
+    if (!task) return;
+    const running = timer?.taskId === task.id;
+    $("#timer-button").textContent = running ? `Stop the timer, ${clock()}` : "Start a timer";
+    $("#timer-button").classList.toggle("running", running);
+    $("#time-total").textContent = task.spent || task.estimate ? `${spentText(task)}${isAdmin() || task.time.reduce((a, e) => a + e.minutes, 0) === task.spent ? "" : ", by everyone"}` : "";
+    $("#times").innerHTML = task.time.map((e) => `<li><div><b>${S.minutesText(e.minutes)}</b> ${esc(e.note)}<p>${esc(dateText(e.day))}, ${esc(e.by)}</p></div>
+      <button type="button" data-act="remove-time" data-id="${e.id}" aria-label="Remove ${S.minutesText(e.minutes)} on ${esc(dateText(e.day))}">Remove</button></li>`).join("");
+    countTabs();
+  }
+  /* Returns whether it went through; the form stays open if not. */
+  async function addTime() {
+    const [amount, day, note] = ["amount", "day", "note"].map((id) => $(`#time-${id}`));
+    const minutes = S.parseMinutes(amount.value);
+    const res = minutes
+      ? await inTurn(() => api("POST", `/api/tasks/${encodeURIComponent(editing.id)}/time`, { minutes, day: day.value, note: note.value }))
+      : { error: "Write the time like 1h 30m, 45m or 1:30." };
+    if (!res.ok) {
+      showTab("time");
+      amount.focus();
+      timeError(res.error);
+      return false;
+    }
+    $("#task-form .form-error").textContent = "";
+    amount.value = note.value = "";
+    take(res);
+    showTimes();
+    return true;
+  }
+  $(".time-add").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.target.tagName !== "INPUT") return;
+    event.preventDefault(); /* It would save and close the whole form. */
+    addTime();
+  });
 
   /* ---- Timeline ---- */
   const ZOOMS = { weeks: { width: 26, atLeast: 56 }, months: { width: 9, atLeast: 154 } }; /* Pixels for a day, and days to show */
@@ -451,7 +565,7 @@
     };
     return `<div class="actions no-print"><a class="btn quiet" href="#/p/${esc(encodeURIComponent(id))}">Back to the board</a>
         <button type="button" class="btn primary" data-act="print">Print or save as PDF</button>
-        <p>Owners, notes, comments, files, links and priorities are left out.</p></div>
+        <p>Owners, notes, comments, files, links, priorities and time are left out.</p></div>
       <article class="report"><p>Progress report, ${esc(dateText(today()))}</p><h1>${esc(p.name)}</h1>
         <p class="facts">${[p.client, S.label(S.PHASES, p.phase), p.due && `Due ${dateText(p.due)}`].filter(Boolean).map((f) => `<span>${esc(f)}</span>`).join("")}</p>
         ${p.about ? `<p class="about">${esc(p.about)}</p>` : ""}
@@ -515,6 +629,7 @@
         ${t.checklist.length ? `<span class="owner">${t.checklist.filter((i) => i.done).length} of ${t.checklist.length} checked</span>` : ""}
         ${t.log.some((e) => e.comment) ? `<span class="owner">${plural(t.log.filter((e) => e.comment).length, "comment")}</span>` : ""}
         ${t.files.length ? `<span class="owner">${plural(t.files.length, "file")}</span>` : ""}
+        ${t.spent || t.estimate ? `<span class="${t.estimate && t.spent > t.estimate ? "due late" : "owner"}">${spentText(t)}</span>` : ""}
         ${t.repeat ? `<span class="owner">${S.label(S.REPEATS, t.repeat)}</span>` : ""}
         ${t.links.map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(new URL(l).hostname)}</a>`).join("")}</div>
       <select data-move="${esc(t.id)}" aria-label="Status of ${esc(t.title)}">${options(S.STATUSES, t.status)}</select>
@@ -677,7 +792,7 @@
     else $("#bell").removeAttribute("aria-current");
     /* An owner whose last task went away is no longer in the menu, so stop filtering by them. */
     if (filters.owner.startsWith("is:") && !S.owners(state).includes(filters.owner.slice(3))) filters.owner = "";
-    const views = { project: projectView, report: reportView, inbox: inboxView, mine: mineView, tasks: tasksView, calendar: calendarView, timeline: timelineView, people: peopleView, backups: backupsView, overview };
+    const views = { project: projectView, report: reportView, inbox: inboxView, mine: mineView, tasks: tasksView, calendar: calendarView, timeline: timelineView, time: timeView, people: peopleView, backups: backupsView, overview };
     const place = linePlace();
     tip.hidden = true;
     main.innerHTML = views[current.view](current.id);
@@ -719,6 +834,8 @@
       ? `${items.filter((li) => li.children[0].checked).length}/${items.length}` : "";
     $("#tab-links small").textContent = links + shownFiles().length || "";
     $("#tab-activity small").textContent = comments || "";
+    const { spent } = state.tasks.find((t) => t.id === editing.id) ?? {};
+    $("#tab-time small").textContent = spent ? S.minutesText(spent) : "";
   }
   $("#task-form").addEventListener("input", countTabs);
   $("#task-form").elements.start.addEventListener("input", ({ target }) => ($("#task-form").elements.due.min = target.value));
@@ -754,7 +871,7 @@
     }
     for (const field of form.elements) {
       if (field.type === "radio") field.checked = field.value === row[field.name];
-      else if (field.name) field.value = field.name === "links" ? (row.links || []).join("\n") : (row[field.name] ?? "");
+      else if (field.name) field.value = field.name === "links" ? (row.links || []).join("\n") : field.name === "estimate" ? (row.estimate ? S.minutesText(row.estimate) : "") : (row[field.name] ?? "");
     }
     if (kind === "task") {
       form.elements.due.min = form.elements.start.value;
@@ -763,13 +880,19 @@
       suggest();
     }
     form.elements.links?.setCustomValidity("");
+    form.elements.estimate?.setCustomValidity("");
     $("h2", dialog).textContent = `${row.id ? "Edit" : "Add a"} ${kind}`;
     $(".danger", dialog).hidden = !row.id || (kind === "project" && !isAdmin());
     $(".form-error", dialog).textContent = "";
     removed = [];
     newFiles = [];
     goneFiles = [];
-    if (kind === "task") showFiles();
+    if (kind === "task") {
+      showFiles();
+      $("#time-amount").value = $("#time-note").value = "";
+      $("#time-day").value = today();
+      showTimes();
+    }
     dialog.showModal();
     /* Browsers may scroll a long name to its end; start at the beginning. */
     $(".name", dialog).setSelectionRange(0, 0);
@@ -877,7 +1000,7 @@
   }
 
   let removed = []; /* Comments taken off in the open form */
-  const FIELDS = { title: "Name", projectId: "Project", status: "Status", owner: "Owner", priority: "Priority", start: "Start date", due: "Due date", repeat: "Repeat" };
+  const FIELDS = { title: "Name", projectId: "Project", status: "Status", owner: "Owner", priority: "Priority", start: "Start date", due: "Due date", estimate: "Estimate", repeat: "Repeat" };
   function logText({ field, from, to }) {
     if (field === "created") return "Task added";
     if (field === "file") return to ? `File added: ${to}` : `File removed: ${from}`;
@@ -909,7 +1032,9 @@
     event.preventDefault();
     if (event.target.value.trim()) addItem().focus();
   });
-  $("#task-form").elements.links.addEventListener("input", (event) => event.target.setCustomValidity(""));
+  for (const name of ["links", "estimate"]) {
+    $("#task-form").elements[name].addEventListener("input", (event) => event.target.setCustomValidity(""));
+  }
   for (const kind of ["project", "task"]) {
     const form = $(`#${kind}-form`);
     const nameField = kind === "project" ? form.elements.name : form.elements.namedItem("title");
@@ -931,6 +1056,14 @@
           form.elements.links.reportValidity();
           return;
         }
+        row.estimate = S.parseMinutes(row.estimate);
+        if (!row.estimate && form.elements.estimate.value.trim()) {
+          form.elements.estimate.setCustomValidity("Write it like 2h 30m, 45m or 1:30.");
+          form.elements.estimate.reportValidity();
+          return;
+        }
+        /* Time that was typed but not added yet */
+        if ($("#time-amount").value.trim() && !(await addTime())) return;
         row.checklist = [...$("#checklist").children].map((li) => ({ done: li.children[0].checked, text: li.children[1].value }));
         row.id = editing.id || S.newId();
         const res = await sending(form, async () => {
@@ -1038,10 +1171,10 @@
   }
   const personOf = (el) => state.people.find((p) => p.id === Number(el.dataset.id));
 
-  function download(json) {
+  function download(content, name = `project-tracker-${today()}.json`, type = "application/json") {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-    link.download = `project-tracker-${today()}.json`;
+    link.href = URL.createObjectURL(new Blob([content], { type }));
+    link.download = name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
@@ -1059,7 +1192,7 @@
         projectId: route().id || state.projects[0].id, status: el.dataset.status, priority: "medium", due: el.dataset.due, owner: el.dataset.owner,
       });
     },
-    "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === (el.dataset.id ?? el.dataset.bar))),
+    "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === (el.dataset.id ?? el.dataset.bar)), el.dataset.tab),
     "open-notice": (el) => openNotice(notices.find((n) => n.id === Number(el.dataset.id))),
     "seen-all": () => markSeen(),
     mention: (el) => mention(el.dataset.name),
@@ -1109,6 +1242,36 @@
       render();
       $(`[data-act="month"][data-step="${step}"]`).focus();
     },
+    timer: (el) => setTimer(el.id !== "timer-button" || timer?.taskId === editing.id ? undefined : editing.id),
+    "open-timer": () => {
+      const task = state.tasks.find((t) => t.id === timer.taskId);
+      if (task) openForm("task", task, "time");
+    },
+    "add-time": () => addTime(),
+    "remove-time": (el) => inTurn(async () => {
+      const res = await api("DELETE", `/api/time/${el.dataset.id}`);
+      if (!res.ok) return timeError(res.error);
+      take(res);
+      showTimes();
+      $("#time-amount").focus();
+    }),
+    "sheet-kind": (el) => {
+      sheet.kind = el.dataset.kind;
+      render();
+      $(`[data-kind="${sheet.kind}"]`).focus();
+    },
+    "sheet-step": (el) => {
+      const { from, to } = S.period(sheet.kind, sheet.day);
+      sheet.day = el.dataset.step === "1" ? S.addDays(to, 1) : S.addDays(from, -1);
+      render();
+      $(`[data-act="sheet-step"][data-step="${el.dataset.step}"]`).focus();
+    },
+    "sheet-person": (el) => {
+      sheet.person = el.dataset.person;
+      render();
+      $("#sheet-person").focus();
+    },
+    "sheet-csv": () => sheetCsv(),
     zoom: (el) => {
       line.zoom = el.dataset.zoom;
       render();
@@ -1190,7 +1353,7 @@
       }
     },
     "export-old": () => download(localStorage.getItem(KEY)),
-    export: () => download(JSON.stringify({ version: 1, projects: state.projects, tasks: state.tasks }, null, 2)),
+    export: () => download(JSON.stringify({ version: 1, projects: state.projects, tasks: state.tasks.map(({ files, time, spent, ...t }) => t) }, null, 2)),
     import: () => $("#file").click(),
   };
   document.addEventListener("click", (event) => {
@@ -1217,6 +1380,11 @@
     });
   });
   main.addEventListener("change", (event) => {
+    if (event.target.id === "sheet-person") {
+      sheet.person = event.target.value;
+      render();
+      $("#sheet-person").focus();
+    }
     if (event.target.id === "line-project") location.hash = event.target.value ? `#/timeline/${encodeURIComponent(event.target.value)}` : "#/timeline";
     const id = event.target.dataset.move;
     const { value } = event.target;
