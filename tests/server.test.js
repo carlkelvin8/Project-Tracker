@@ -343,3 +343,16 @@ test("time: added, timed, limited to what each person may see, and removed", asy
   assert.equal((await ben("POST", "/api/tasks/a/time", { minutes: 5 })).status, 404);
   assert.equal((await ben("POST", "/api/timer", { taskId: "a" })).status, 404);
 });
+
+test("text is packed for browsers that can unpack it, and plain for the rest", async (t) => {
+  const { admin, client } = await start(t);
+  const out = client();
+  const packed = await out("GET", "/app.js", undefined, { "accept-encoding": "gzip" });
+  const plain = await out("GET", "/app.js", undefined, { "accept-encoding": "identity" });
+  assert.deepEqual([packed.headers.get("content-encoding"), plain.headers.get("content-encoding")], ["gzip", null]);
+  assert.equal(packed.data, plain.data);
+  assert.equal((await out("HEAD", "/app.js")).data, "");
+  await admin("POST", "/api/import", JSON.stringify(S.example("2026-03-01")));
+  const state = await admin("GET", "/api/state", undefined, { "accept-encoding": "gzip" });
+  assert.deepEqual([state.headers.get("content-encoding"), state.data.projects.length], ["gzip", 3]);
+});
