@@ -6,6 +6,7 @@ const S = require("./store.js");
 
 const SESSION_DAYS = 30;
 const KEEP_DELETED_DAYS = 30;
+const KEEP_NOTICES_DAYS = 60;
 
 /* An error the person can act on; server.js sends it as { error } with this status. */
 class Refused extends Error {
@@ -63,6 +64,19 @@ const SCHEMA = `
     data blob not null
   );
   create index if not exists files_task on files(task_id);
+  create table if not exists notices (
+    id integer primary key,
+    user_id integer not null references users(id),
+    task_id text not null references tasks(id) on delete cascade,
+    log_id integer references log(id) on delete cascade,
+    kind text not null check (kind in ('assigned', 'mention', 'comment')),
+    by_id integer not null references users(id),
+    at text not null,
+    seen integer not null default 0
+  );
+  create index if not exists notices_user on notices(user_id);
+  create index if not exists notices_task on notices(task_id);
+  create index if not exists notices_log on notices(log_id);
 `;
 
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
@@ -129,6 +143,7 @@ function open(file) {
     run("delete from tasks where deleted_at < ?", before);
     run("delete from projects where deleted_at < ? and id not in (select project_id from tasks)", before);
     run("delete from sessions where expires < ?", now());
+    run("delete from notices where at < ?", daysFromNow(-KEEP_NOTICES_DAYS));
   });
 
   /* ---- People ---- */
@@ -258,15 +273,46 @@ function open(file) {
     const people = all("select id, name, email, role, active from users order by name collate nocase").map((p) =>
       user.role === "admin" ? { ...p, active: p.active === 1 } : { id: p.id, name: p.name, active: p.active === 1 });
     return {
-      rev, me: user, people, tasks,
+      rev, me: user, people, tasks, notices: notices(user),
       projects: all("select id, name, client, about, phase, due, version from projects where deleted_at is null order by rowid"),
     };
   }
 
+  /* ---- Notifications: a task given to you, @you in a comment, or a comment on a task you own or commented on ---- */
+  const notices = (user) => all(
+    `select n.id, n.task_id as taskId, n.kind, n.at, n.seen, u.name as by, coalesce(l.comment, '') as comment from notices n
+     join tasks t on t.id = n.task_id join users u on u.id = n.by_id left join log l on l.id = n.log_id
+     where n.user_id = ? and t.deleted_at is null order by n.id desc limit 50`, user.id).map((n) => ({ ...n, seen: n.seen === 1 }));
+  function notify(kind, by, taskId, people, logId = null) {
+    for (const p of people) {
+      run("insert into notices (user_id, task_id, log_id, kind, by_id, at) values (?, ?, ?, ?, ?, ?)", p.id, taskId, logId, kind, by.id, now());
+    }
+  }
+  const others = (user) => all("select id, name from users where active = 1 and id <> ?", user.id);
+  const isNamed = (name) => (p) => p.name.toLowerCase() === name.toLowerCase();
+  function notifyOwner(user, old, task) {
+    if (old && old.owner === task.owner) return;
+    /* Someone who has not seen it yet does not need to know that it was theirs for a moment. */
+    run("delete from notices where task_id = ? and kind = 'assigned' and seen = 0", task.id);
+    if (task.owner && task.status !== "done") notify("assigned", user, task.id, others(user).filter(isNamed(task.owner)));
+  }
+  function notifyComment(user, task, comment, logId) {
+    const people = others(user);
+    const named = new Set(S.mentions(comment, people.map((p) => p.name)).map((m) => m.name));
+    const talking = new Set(all("select distinct user_id from log where task_id = ? and comment <> ''", task.id).map((l) => l.user_id));
+    notify("mention", user, task.id, people.filter((p) => named.has(p.name)), logId);
+    notify("comment", user, task.id, people.filter((p) => !named.has(p.name) && (talking.has(p.id) || isNamed(task.owner)(p))), logId);
+  }
+  /* Those about one task, or all of them. */
+  function markSeen(user, taskId) {
+    run("update notices set seen = 1 where user_id = ? and seen = 0 and (? is null or task_id = ?)", user.id, taskId ?? null, taskId ?? null);
+    rev += 1;
+  }
+
   function addLog(taskId, userId, entry) {
     /* A name without an account comes from a backup. */
-    run("insert into log (task_id, at, user_id, by_name, comment, field, old, new) values (?, ?, ?, ?, ?, ?, ?, ?)",
-      taskId, entry.at, userId, userId ? "" : (entry.by ?? ""), entry.comment ?? "", entry.field ?? "", entry.from ?? "", entry.to ?? "");
+    return run("insert into log (task_id, at, user_id, by_name, comment, field, old, new) values (?, ?, ?, ?, ?, ?, ?, ?)",
+      taskId, entry.at, userId, userId ? "" : (entry.by ?? ""), entry.comment ?? "", entry.field ?? "", entry.from ?? "", entry.to ?? "").lastInsertRowid;
   }
   /* Saving a row needs the version it was based on. A different one means someone else saved in between.
      A deleted row comes back only on purpose: by Undo (restore), or added again from scratch (version 0). */
@@ -292,7 +338,7 @@ function open(file) {
          phase = excluded.phase, due = excluded.due, version = excluded.version, deleted_at = null`,
       p.id, p.name, p.client, p.about, p.phase, p.due, (old?.version ?? 0) + 1);
   }
-  function saveTask(user, op) {
+  function saveTask(user, op, { silent = false } = {}) {
     const t = S.cleanTask(op.row);
     checkId(t.id);
     if (!t.title) throw new Refused(400, "Give the task a name.");
@@ -311,8 +357,10 @@ function open(file) {
     /* The history is written here, from what the database held, and not taken from the browser. */
     const projects = all("select id, name from projects");
     for (const entry of S.changes({ projects }, old && toTask(old), t)) addLog(t.id, user.id, entry);
-    for (const comment of Array.isArray(op.comments) ? op.comments : []) {
-      addLog(t.id, user.id, { at: now(), comment: text(comment, 4000, "Keep a comment under 4,000 characters.") });
+    if (!silent) notifyOwner(user, old, t);
+    for (const written of Array.isArray(op.comments) ? op.comments : []) {
+      const comment = text(written, 4000, "Keep a comment under 4,000 characters.");
+      notifyComment(user, t, comment, addLog(t.id, user.id, { at: now(), comment }));
     }
     for (const id of Array.isArray(op.removeComments) ? op.removeComments : []) removeComment(user, t.id, Number(id));
   }
@@ -392,7 +440,7 @@ function open(file) {
       let pos = get("select max(pos) as pos from tasks").pos ?? 0;
       for (const t of data.tasks) {
         if (has("tasks", t.id)) continue;
-        saveTask(user, { row: { ...t, version: 0, pos: (pos += 1024) } });
+        saveTask(user, { row: { ...t, version: 0, pos: (pos += 1024) } }, { silent: true });
         /* The backup's own history replaces the "added" line just written. */
         if (t.log.length) {
           run("delete from log where task_id = ?", t.id);
@@ -440,7 +488,7 @@ function open(file) {
 
   return {
     copyTo, restoreFrom, isEmpty, setup, login, logout, userOf, changePassword, addPerson, changePerson, recover, passwordMark,
-    state, change, importBackup, addFile, readFile, removeFile, rev: () => rev, close: () => db.close(),
+    state, change, markSeen, importBackup, addFile, readFile, removeFile, rev: () => rev, close: () => db.close(),
   };
 }
 

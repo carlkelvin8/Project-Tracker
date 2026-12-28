@@ -9,6 +9,7 @@
   let state = { ...S.empty(), people: [] };
   let me = null;
   let rev = 0;
+  let notices = [];
   let gate = "loading";
   const isAdmin = () => me?.role === "admin";
   const filters = { query: "", status: "open", priority: "", owner: "" };
@@ -55,7 +56,11 @@
       gate = "";
       rev = data.rev;
       backupProblem = data.backupProblem ?? "";
+      const last = Math.max(0, ...notices.map((n) => n.id));
+      const fresh = notices.loaded ? data.notices.filter((n) => n.id > last && !n.seen) : [];
+      notices = Object.assign(data.notices, { loaded: true });
       state = { version: 1, projects: data.projects, tasks: data.tasks, people: data.people };
+      if (fresh.length) announce(fresh);
     }
     render();
   }
@@ -121,13 +126,13 @@
     });
   }
   let toastTimer;
-  function toast(message, undo) {
+  function toast(message, undo, label = "Undo") {
     const box = $("#toast");
     clearTimeout(toastTimer);
     box.replaceChildren(message);
     if (undo) {
       const button = document.createElement("button");
-      button.textContent = "Undo";
+      button.textContent = label;
       button.onclick = () => {
         box.replaceChildren();
         undo();
@@ -137,6 +142,50 @@
     toastTimer = setTimeout(() => box.replaceChildren(), 8000);
   }
 
+  /* ---- Notifications ---- */
+  const unseen = () => notices.filter((n) => !n.seen);
+  const NOTICES = { assigned: "gave you", mention: "mentioned you in", comment: "commented on" };
+  const noticeTask = (n) => state.tasks.find((t) => t.id === n.taskId);
+  /* Says so where people are working, unless something they may want to undo is showing. */
+  function announce(fresh) {
+    if ($("#toast").childNodes.length) return;
+    const [n] = fresh;
+    if (fresh.length > 1) toast(`${fresh.length} new notifications.`, () => (location.hash = "#/inbox"), "Show");
+    else toast(`${n.by} ${NOTICES[n.kind]} "${noticeTask(n).title}".`, () => openNotice(n), "Open");
+  }
+  function openNotice(n) {
+    const task = noticeTask(n);
+    if (task) openForm("task", task, n.kind === "assigned" ? "notes" : "activity");
+    else toast("That task is not here any more.");
+  }
+  function markSeen(taskId) {
+    if (!unseen().some((n) => !taskId || n.taskId === taskId)) return;
+    inTurn(async () => {
+      const res = await api("POST", "/api/notices/seen", { taskId });
+      if (res.ok) take(res);
+    });
+  }
+  function inboxView() {
+    return `<header class="page-head"><h1>Notifications</h1>
+        ${unseen().length ? '<div class="actions"><button type="button" class="btn quiet" data-act="seen-all">Mark all as read</button></div>' : ""}</header>
+      ${notices.length
+        ? `<ul class="rows inbox">${notices.map((n) => `<li class="${n.seen ? "" : "new"}"><button type="button" data-act="open-notice" data-id="${n.id}">
+            <span>${n.seen ? "" : '<span class="sr-only">Unread. </span>'}${esc(n.by)} ${NOTICES[n.kind]} <b>${esc(noticeTask(n).title)}</b></span>
+            <time datetime="${esc(n.at)}">${esc(whenText(n.at))}</time>
+            ${n.comment ? `<q>${commentHtml(n.comment)}</q>` : ""}</button></li>`).join("")}</ul>`
+        : '<p class="blank">Nothing yet. You will hear about it here when someone gives you a task, writes @ and your name in a comment, or comments on a task that is yours or that you commented on.</p>'}`;
+  }
+  const names = () => state.people.filter((p) => p.active).map((p) => p.name);
+  function commentHtml(comment) {
+    let from = 0;
+    const parts = S.mentions(comment, names()).map((m) => {
+      const html = `${esc(comment.slice(from, m.at))}<b class="at">${esc(m.text)}</b>`;
+      from = m.at + m.text.length;
+      return html;
+    });
+    return parts.join("") + esc(comment.slice(from));
+  }
+
   /* ---- Views ---- */
   const route = () => {
     const hash = location.hash;
@@ -144,7 +193,7 @@
     if (hash.startsWith("#/r/")) return { view: "report", id: decodeURIComponent(hash.slice(4)) };
     if (hash === "#/people" && isAdmin()) return { view: "people" };
     if (hash === "#/backups" && isAdmin()) return { view: "backups" };
-    return { view: { "#/mine": "mine", "#/tasks": "tasks", "#/calendar": "calendar" }[hash] || "overview" };
+    return { view: { "#/inbox": "inbox", "#/mine": "mine", "#/tasks": "tasks", "#/calendar": "calendar" }[hash] || "overview" };
   };
 
   function nav(current) {
@@ -491,11 +540,16 @@
     const caret = mark === "data-filter" && el.type === "search" ? el.selectionStart : null;
     const again = mark && `[${mark}="${CSS.escape(el.getAttribute(mark))}"]`;
     nav(current);
+    const count = unseen().length;
+    $("#bell-count").textContent = count || "";
+    $("#bell").setAttribute("aria-label", count ? `Notifications, ${count} unread` : "Notifications");
+    if (current.view === "inbox") $("#bell").setAttribute("aria-current", "page");
+    else $("#bell").removeAttribute("aria-current");
     /* An owner whose last task went away is no longer in the menu, so stop filtering by them. */
     if (filters.owner.startsWith("is:") && !S.owners(state).includes(filters.owner.slice(3))) filters.owner = "";
-    const views = { project: projectView, report: reportView, mine: mineView, tasks: tasksView, calendar: calendarView, people: peopleView, backups: backupsView, overview };
+    const views = { project: projectView, report: reportView, inbox: inboxView, mine: mineView, tasks: tasksView, calendar: calendarView, people: peopleView, backups: backupsView, overview };
     main.innerHTML = views[current.view](current.id);
-    document.title = `${current.view === "overview" ? "Overview" : $("h1", main).textContent} | IzipCore Project Tracker`;
+    document.title = `${count ? `(${count}) ` : ""}${current.view === "overview" ? "Overview" : $("h1", main).textContent} | IzipCore Project Tracker`;
     if (again) $(again, main)?.focus();
     if (caret !== null) $(again, main)?.setSelectionRange(caret, caret);
   }
@@ -536,7 +590,7 @@
   $("#task-form").addEventListener("input", countTabs);
 
   let editing = null;
-  function openForm(kind, row) {
+  function openForm(kind, row, tab = "notes") {
     const dialog = $(`#${kind}-dialog`);
     const form = $("form", dialog);
     editing = row;
@@ -563,8 +617,9 @@
       else if (field.name) field.value = field.name === "links" ? (row.links || []).join("\n") : (row[field.name] ?? "");
     }
     if (kind === "task") {
-      showTab("notes");
+      showTab(tab);
       countTabs();
+      suggest();
     }
     form.elements.links?.setCustomValidity("");
     $("h2", dialog).textContent = `${row.id ? "Edit" : "Add a"} ${kind}`;
@@ -578,7 +633,55 @@
     /* Browsers may scroll a long name to its end; start at the beginning. */
     $(".name", dialog).setSelectionRange(0, 0);
     $(".name", dialog).scrollLeft = 0;
+    if (kind === "task" && row.id) markSeen(row.id);
   }
+
+  /* ---- @ in a comment: who it could be, to pick with the arrow keys and Enter, or a tap ---- */
+  const commentBox = $("#task-form").elements.comment;
+  const whoList = $("#mentions");
+  let picked = 0;
+  function typedName() {
+    const typed = /(?:^|[^\p{L}\p{N}_])@([^@\n]{0,40})$/u.exec(commentBox.value.slice(0, commentBox.selectionStart));
+    return typed?.[1].toLowerCase();
+  }
+  function suggest() {
+    const typed = typedName();
+    const found = typed === undefined ? [] : names().filter((n) => n !== me.name && ` ${n.toLowerCase()}`.includes(` ${typed}`));
+    picked = 0;
+    whoList.innerHTML = found.map((n, i) => `<li role="option" id="mention-${i}" data-act="mention" data-name="${esc(n)}">${esc(n)}</li>`).join("");
+    whoList.hidden = !found.length;
+    commentBox.setAttribute("aria-expanded", found.length > 0);
+    showPicked();
+  }
+  function showPicked() {
+    [...whoList.children].forEach((li, i) => li.setAttribute("aria-selected", i === picked));
+    if (whoList.children.length) commentBox.setAttribute("aria-activedescendant", `mention-${picked}`);
+    else commentBox.removeAttribute("aria-activedescendant");
+  }
+  function mention(name) {
+    const end = commentBox.selectionStart;
+    commentBox.setRangeText(`@${name} `, end - typedName().length - 1, end, "end");
+    suggest();
+    commentBox.focus();
+  }
+  commentBox.addEventListener("input", suggest);
+  commentBox.addEventListener("click", suggest);
+  commentBox.addEventListener("keydown", (event) => {
+    const count = whoList.children.length;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!count) return;
+    if (step) picked = (picked + step + count) % count;
+    else if (event.key === "Enter" || event.key === "Tab") mention(whoList.children[picked].dataset.name);
+    else if (event.key === "Escape") {
+      whoList.replaceChildren();
+      whoList.hidden = true;
+      commentBox.setAttribute("aria-expanded", false);
+    } else return;
+    event.preventDefault(); /* Without this, Escape would close the whole form. */
+    showPicked();
+  });
+  whoList.addEventListener("pointerdown", (event) => event.preventDefault()); /* Keeps the typing place */
+
   /* ---- Files. Like the rest of the form, they are added and removed when the task is saved. ---- */
   const FILE_LIMIT = 10 * 1024 * 1024;
   let newFiles = [];
@@ -634,7 +737,7 @@
     $("#log").innerHTML = log
       .map((entry, i) => {
         const when = new Date(entry.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-        return `<li${entry.comment ? ' class="comment"' : ""}><p>${esc(entry.comment || logText(entry))}</p>
+        return `<li${entry.comment ? ' class="comment"' : ""}><p>${entry.comment ? commentHtml(entry.comment) : esc(logText(entry))}</p>
           <div><span>${entry.by ? `<b>${esc(entry.by)}</b>, ` : ""}<time datetime="${esc(entry.at)}">${esc(when)}</time></span>${entry.comment && (entry.mine || isAdmin()) ? `<button type="button" data-act="remove-comment" data-at="${i}">Remove</button>` : ""}</div></li>`;
       })
       .reverse()
@@ -803,6 +906,9 @@
       });
     },
     "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === el.dataset.id)),
+    "open-notice": (el) => openNotice(notices.find((n) => n.id === Number(el.dataset.id))),
+    "seen-all": () => markSeen(),
+    mention: (el) => mention(el.dataset.name),
     "delete-task": (el) => {
       el.closest("dialog").close();
       const { id } = editing;

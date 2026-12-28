@@ -12,7 +12,7 @@
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <aside class="side blueprint">
-      <a class="logo" href="#/">
+      <div class="side-top"><a class="logo" href="#/">
         <svg viewBox="0 0 96 96" width="34" height="34" aria-hidden="true">
           <path d="M70.6 23.7 A33 33 0 1 0 70.6 72.3" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" />
           <circle cx="48" cy="35.5" r="5.6" fill="#2dd4bf" />
@@ -20,6 +20,11 @@
         </svg>
         IzipCore
       </a>
+      <a class="bell" id="bell" href="#/inbox">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5.5 17V10.5a6.5 6.5 0 0 1 13 0V17M3.5 17h17M10 20.5a2.2 2.2 0 0 0 4 0" />
+        </svg><b id="bell-count"></b>
+      </a></div>
       <button type="button" class="more" data-act="more" aria-expanded="false" aria-controls="side-foot">More</button>
       <nav id="nav" aria-label="Main"></nav>
       <div class="side-foot" id="side-foot">
@@ -93,7 +98,8 @@
             <textarea name="links" rows="2" aria-label="Links, one per line" placeholder="https://  (one link per line)"></textarea>
           </div>
           <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity">
-            <textarea name="comment" rows="1" maxlength="4000" aria-label="Add a comment" placeholder="Add a comment. It is saved with the task."></textarea>
+            <textarea name="comment" rows="1" maxlength="4000" aria-label="Add a comment. Type @ to notify someone" placeholder="Add a comment. Type @ to notify someone." role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mentions"></textarea>
+            <ul id="mentions" role="listbox" aria-label="People to notify" hidden></ul>
             <ol id="log" aria-label="Comments and history"></ol>
           </div>
         </div>

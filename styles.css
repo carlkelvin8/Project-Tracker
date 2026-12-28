@@ -96,7 +96,13 @@ a.btn { display: inline-flex; align-items: center; color: inherit; text-decorati
 /* ---- Sidebar ---- */
 .side { position: sticky; top: 0; display: flex; flex-direction: column; height: 100dvh; padding: 20px 16px; overflow-y: auto; }
 .side a, .side button { color: inherit; text-decoration: none; }
-.logo { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; padding: 4px 8px; font-size: 20px; font-weight: 700; }
+.side-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
+.bell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; }
+.bell:hover { background: rgba(255, 255, 255, 0.14); }
+.side .bell[aria-current] { background: #fff; color: var(--blue); }
+.bell b { position: absolute; top: 2px; left: 23px; min-width: 20px; padding: 0 5px; border-radius: 99px; background: #2dd4bf; color: var(--navy); font-size: 13px; font-weight: 800; line-height: 20px; text-align: center; }
+.bell b:empty { display: none; }
+.logo { display: flex; align-items: center; gap: 12px; padding: 4px 8px; font-size: 20px; font-weight: 700; }
 nav a, .side button {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
   min-height: 44px; padding: 8px 14px; border-radius: 12px; font-weight: 600;
@@ -243,6 +249,19 @@ textarea { resize: vertical; }
 .add:hover { background: rgba(255, 255, 255, 0.7); }
 
 .task-meta a { color: var(--accent); font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+
+/* ---- Notifications ---- */
+.inbox li + li { border-top: 1px solid var(--line); }
+.inbox button { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 24px; width: 100%; padding: 14px 20px 14px 40px; overflow-wrap: anywhere; }
+.inbox button:hover { background: #f6f8fd; }
+.inbox time { color: var(--muted); font-size: 14px; line-height: 24px; }
+.inbox q { grid-column: 1 / -1; display: -webkit-box; overflow: hidden; color: var(--muted); quotes: none; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.inbox .new { background: var(--wash); }
+.inbox .new button::before { content: ""; position: absolute; top: 21px; left: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.at, #log .at { color: var(--accent); }
+#mentions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#mentions li { display: grid; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 99px; background: var(--wash); color: #1f3fa8; font-size: 15px; font-weight: 700; cursor: pointer; }
+#mentions [aria-selected="true"] { background: var(--accent); color: #fff; }
 
 /* ---- Who has what ---- */
 .load li + li { border-top: 1px solid var(--line); }
@@ -394,7 +413,8 @@ dialog::backdrop { background: rgb(11 16 41 / 0.6); }
 @media (max-width: 860px) {
   body { display: block; }
   .side { position: static; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 4px 12px; height: auto; padding: 10px 16px; }
-  .logo { margin: 0; padding: 4px 0; }
+  .side-top { flex: 1; margin: 0; }
+  .logo { padding: 4px 0; }
   nav { display: flex; flex-wrap: wrap; width: 100%; margin: 0 -4px; }
   nav a { padding: 8px 12px; }
   .jump { display: block; flex: 1 1 100%; min-width: 0; min-height: 44px; margin-top: 6px; padding: 0 12px; border: 1.5px solid rgba(255, 255, 255, 0.72); border-radius: 12px; background: var(--blue); color: #fff; font-weight: 600; }
@@ -434,6 +454,7 @@ dialog::backdrop { background: rgb(11 16 41 / 0.6); }
   .people li > div, .people li > select { grid-column: 1 / -1; }
   .load button { grid-template-columns: 1fr auto; }
   .load .bar { display: none; }
+  .inbox button { grid-template-columns: minmax(0, 1fr); padding-right: 16px; }
   /* The month becomes a list of the days that have something on them */
   .week, .hint, .month .free, .month .outside { display: none; }
   .phone-only { display: block; }

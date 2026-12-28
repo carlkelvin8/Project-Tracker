@@ -295,6 +295,15 @@
     return [...rows.values()].sort((a, b) => b.open - a.open || a.owner.localeCompare(b.owner));
   }
 
+  /* Where a comment says @Name for one of `names`: [{ at, text, name }]. With both Ana and Ana Cruz here,
+     "@Ana Cruz" is Ana Cruz. An email address is not a mention. */
+  function mentions(comment, names) {
+    if (!names.length) return [];
+    const any = [...names].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const found = comment.matchAll(new RegExp(`(?<![\\p{L}\\p{N}_])@(${any})(?![\\p{L}\\p{N}_])`, "giu"));
+    return [...found].map((m) => ({ at: m.index, text: m[0], name: names.find((n) => n.toLowerCase() === m[1].toLowerCase()) }));
+  }
+
   /* One person's open tasks, by when they are due. Empty groups are left out. */
   function tasksFor(tasks, name, today) {
     const week = addDays(today, 7);
@@ -375,7 +384,7 @@
 
   const api = {
     newId, cleanProject, cleanTask, changes, diff, revert,
-    STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, tasksFor, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
+    STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, tasksFor, mentions, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
     removeProject, removeTask, moveTask, isOverdue, progress, dueSoon, filterTasks, example,
   };
   if (typeof module === "object" && module.exports) module.exports = api;

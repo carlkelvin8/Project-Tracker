@@ -23,8 +23,8 @@ function createApp({ file, setupCode, backupDir }) {
   const backups = backupDir ? createBackups({ db, dir: backupDir, file }) : undefined;
   let restoring = false;
   const listeners = new Set();
-  const tellEveryone = () => {
-    for (const { res } of listeners) res.write(`data: ${db.rev()}\n\n`);
+  const tellEveryone = (which = () => true) => {
+    for (const l of listeners) if (which(l)) l.res.write(`data: ${db.rev()}\n\n`);
   };
   const heartbeat = setInterval(() => {
     for (const { res } of listeners) res.write(": still here\n\n");
@@ -173,6 +173,12 @@ function createApp({ file, setupCode, backupDir }) {
       db.change(user, ops);
       send(res, 200, stateFor(user));
       return tellEveryone();
+    }
+    if (route === "POST /api/notices/seen") {
+      const { taskId } = await json(req);
+      db.markSeen(user, typeof taskId === "string" ? taskId : undefined);
+      send(res, 200, stateFor(user));
+      return tellEveryone((l) => l.userId === user.id); /* Only their own other pages show it. */
     }
     if (route === "POST /api/import") {
       const added = db.importBackup(user, (await body(req, 20 * MB)).toString("utf8"));

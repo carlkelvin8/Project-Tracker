@@ -66,6 +66,17 @@ test("restoring brings back work, files and comments, and can itself be taken ba
   assert.deepEqual(back.data.projects.map((p) => p.name), ["Newer"]);
 });
 
+test("restoring clears notifications, which may be about things that are gone", async (t) => {
+  const { admin, join } = await start(t, folder(t));
+  const ben = await join("Ben");
+  await save(admin, (s) => S.saveTask(withSite(s), { id: "b", projectId: "p", title: "B", owner: "Ben", comment: "@Ben hi" }));
+  assert.equal((await ben("GET", "/api/state")).data.notices.length, 2);
+  const { data } = await admin("POST", "/api/backups");
+  assert.equal((await admin("POST", `/api/backups/${data.backups[0].name}/restore`)).status, 200);
+  const after = (await ben("GET", "/api/state")).data;
+  assert.deepEqual([after.tasks.length, after.notices.length], [2, 0]);
+});
+
 test("restoring does not give back access that was removed", async (t) => {
   const { admin, join } = await start(t, folder(t));
   const ben = await join("Ben");

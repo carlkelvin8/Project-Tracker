@@ -159,3 +159,11 @@ test("my tasks: only mine and open, grouped by date, most important first", () =
     ["Overdue", "late"], ["Today", "high", "low"], ["Next 7 days", "week"], ["Later", "later"], ["No date", "none"],
   ]);
 });
+
+test("mentions: whole names, the longest one that fits, and no email addresses", () => {
+  const find = (comment) => S.mentions(comment, ["Ana", "Ana Cruz", "José (PM)"]).map((m) => m.name);
+  assert.deepEqual(find("@ana cruz and @Ana, see this"), ["Ana Cruz", "Ana"]);
+  assert.deepEqual(find("(@José (PM)) ok"), ["José (PM)"]);
+  assert.deepEqual(find("me@ana.test @Anabel @ Ana"), []);
+  assert.deepEqual(S.mentions("@", []), []);
+});

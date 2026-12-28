@@ -223,3 +223,36 @@ test("recovering asks which account when that is not clear, and can restore a me
   assert.equal((await client()("POST", "/api/login", { email: "ben@a.test", password })).status, 200);
   await assert.rejects(db.recover(), /Say which account/);
 });
+
+test("notifications: for the right people, once each, and never for what you did yourself", async (t) => {
+  const { admin, join } = await start(t);
+  const [ben, cy, dee] = [await join("Ben"), await join("Cy"), await join("Dee")];
+  const seen = async (call) => (await call("GET", "/api/state")).data.notices.map((n) => [n.kind, n.by, n.comment, n.seen]);
+  const say = (call, comment) => save(call, (s) => S.saveTask(s, { ...s.tasks[0], comment }));
+  await save(admin, (s) => S.saveTask(S.saveProject(s, { id: "p", name: "Site" }), { id: "a", projectId: "p", title: "A", owner: "ben" }));
+  assert.deepEqual(await seen(ben), [["assigned", "Ana", "", false]]);
+  await ben("POST", "/api/notices/seen", {});
+  await say(ben, "Is this for @Cy? Asking @cy and @Ben");
+  assert.deepEqual(await seen(cy), [["mention", "Ben", "Is this for @Cy? Asking @cy and @Ben", false]]);
+  await say(cy, "Yes");
+  assert.deepEqual(await seen(ben), [["comment", "Cy", "Yes", false], ["assigned", "Ana", "", true]]);
+  assert.deepEqual([await seen(admin), await seen(dee)], [[], []]);
+  /* A removed comment takes its notifications with it. */
+  await save(cy, (s) => S.saveTask(s, { ...s.tasks[0], notes: "x" }), { removeComments: [(await cy("GET", "/api/state")).data.tasks[0].log.at(-1).id] });
+  assert.equal((await seen(ben)).length, 1);
+  /* Handed on before Cy looked: only Dee hears of it. */
+  await save(admin, (s) => S.saveTask(s, { ...s.tasks[0], owner: "Cy" }));
+  await save(admin, (s) => S.saveTask(s, { ...s.tasks[0], owner: "Dee" }));
+  assert.equal((await seen(cy)).filter(([kind]) => kind === "assigned").length, 0);
+  assert.equal((await seen(dee)).length, 1);
+  await save(admin, (s) => S.removeTask(s, "a"));
+  assert.deepEqual(await seen(dee), []);
+});
+
+test("importing a backup notifies no one", async (t) => {
+  const { admin, join } = await start(t);
+  const ben = await join("Ben");
+  await admin("POST", "/api/import", JSON.stringify({ projects: [{ id: "p", name: "P" }], tasks: [{ id: "a", projectId: "p", title: "A", owner: "Ben" }] }));
+  assert.equal((await ben("GET", "/api/state")).data.tasks.length, 1);
+  assert.deepEqual((await ben("GET", "/api/state")).data.notices, []);
+});
