@@ -67,6 +67,7 @@
     }
     render();
   }
+  let retry;
   async function load() {
     const res = await api("GET", "/api/state");
     if (res.ok) {
@@ -77,8 +78,12 @@
       gate = res.setup ? "setup" : "login";
       render();
     } else if (gate) {
-      gate = "offline";
-      render();
+      if (gate !== "offline") {
+        gate = "offline";
+        render();
+      }
+      clearTimeout(retry);
+      retry = setTimeout(() => inTurn(load), 4000);
     }
   }
   /* One thing at a time: each change starts from the state the last one left. */
@@ -145,12 +150,40 @@
     toastTimer = setTimeout(() => box.replaceChildren(), 8000);
   }
 
+  /* ---- Installing, and notifications outside the page. Browsers allow both only over https or on this computer. ---- */
+  let worker;
+  let installer;
+  const canAsk = () => Boolean(worker) && "Notification" in window && Notification.permission === "default";
+  if (navigator.serviceWorker && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then((ready) => {
+      worker = ready;
+      if (!gate && route().view === "inbox") render();
+    }, () => {}); /* Without it, everything else still works. */
+    navigator.serviceWorker.addEventListener("message", ({ data }) => {
+      const n = notices.find((notice) => notice.id === data.open);
+      if (n && !document.querySelector("dialog[open]")) openNotice(n);
+      else location.hash = "#/inbox";
+    });
+  }
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    installer = event;
+    $("#install").hidden = false;
+  });
+  window.addEventListener("appinstalled", () => ($("#install").hidden = true));
+  window.addEventListener("online", () => inTurn(load));
+
   /* ---- Notifications ---- */
   const unseen = () => notices.filter((n) => !n.seen);
   const NOTICES = { assigned: "gave you", mention: "mentioned you in", comment: "commented on" };
   const noticeTask = (n) => state.tasks.find((t) => t.id === n.taskId);
   /* Says so where people are working, unless something they may want to undo is showing. */
   function announce(fresh) {
+    if (document.hidden && worker && Notification.permission === "granted") {
+      for (const n of fresh.slice(0, 3)) {
+        worker.active?.postMessage({ id: n.id, title: `${n.by} ${NOTICES[n.kind]} "${noticeTask(n).title}"`, body: n.comment });
+      }
+    }
     if ($("#toast").childNodes.length) return;
     const [n] = fresh;
     if (fresh.length > 1) toast(`${fresh.length} new notifications.`, () => (location.hash = "#/inbox"), "Show");
@@ -170,7 +203,8 @@
   }
   function inboxView() {
     return `<header class="page-head"><h1>Notifications</h1>
-        ${unseen().length ? '<div class="actions"><button type="button" class="btn quiet" data-act="seen-all">Mark all as read</button></div>' : ""}</header>
+        <div class="actions">${canAsk() ? '<button type="button" class="btn quiet" data-act="allow-notices">Also notify me outside the tracker</button>' : ""}
+        ${unseen().length ? '<button type="button" class="btn quiet" data-act="seen-all">Mark all as read</button>' : ""}</div></header>
       ${notices.length
         ? `<ul class="rows inbox">${notices.map((n) => `<li class="${n.seen ? "" : "new"}"><button type="button" data-act="open-notice" data-id="${n.id}">
             <span>${n.seen ? "" : '<span class="sr-only">Unread. </span>'}${esc(n.by)} ${NOTICES[n.kind]} <b>${esc(noticeTask(n).title)}</b></span>
@@ -747,7 +781,7 @@
         <div class="actions">${localStorage.getItem(KEY) ? '<button type="button" class="btn sheet" data-act="export-old">Export the projects saved in this browser</button>' : ""}</div></div></section>`;
     }
     if (gate === "offline") {
-      return `<section class="hero blueprint first"><div><h1>The server is not answering</h1><p>Check that it is running.</p>
+      return `<section class="hero blueprint first"><div><h1>The server is not answering</h1><p>Check that it is running, and that you are connected. This page tries again every few seconds.</p>
         <button type="button" class="btn sheet" data-act="reload">Try again</button></div></section>`;
     }
     const { title, text, fields, button } = GATES[gate];
@@ -787,6 +821,7 @@
     nav(current);
     const count = unseen().length;
     $("#bell-count").textContent = count || "";
+    navigator.setAppBadge?.(count).catch(() => {}); /* On the icon, once installed */
     $("#bell").setAttribute("aria-label", count ? `Notifications, ${count} unread` : "Notifications");
     if (current.view === "inbox") $("#bell").setAttribute("aria-current", "page");
     else $("#bell").removeAttribute("aria-current");
@@ -1195,6 +1230,16 @@
     "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === (el.dataset.id ?? el.dataset.bar)), el.dataset.tab),
     "open-notice": (el) => openNotice(notices.find((n) => n.id === Number(el.dataset.id))),
     "seen-all": () => markSeen(),
+    "allow-notices": async () => {
+      const answer = await Notification.requestPermission();
+      render();
+      toast(answer === "granted" ? "On. You will see them as long as the tracker is open, also in the background."
+        : "Your browser is blocking them. You can change that in its settings for this site.");
+    },
+    install: async (el) => {
+      await installer.prompt();
+      el.hidden = true; /* The browser offers it again by itself if they said no. */
+    },
     mention: (el) => mention(el.dataset.name),
     "delete-task": (el) => {
       el.closest("dialog").close();

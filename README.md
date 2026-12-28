@@ -21,6 +21,8 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Shared**: everyone signs in to the same projects, and sees changes as they happen. If two people edit the same task, the second is told before anything is replaced
 - **Access**: a project is for everyone, or only for the people an admin picks. Admins see all of them
 - **Roles**: members can add and change projects and tasks. Admins can also delete projects, import backups and manage people
+- **Installable** on phones and computers, with its own icon. Notifications can also show outside the page while the
+  tracker is open
 - Undo after deleting, plus backup export and import
 
 ## Run it
@@ -45,6 +47,10 @@ These can be set in the terminal, or in a file named `.env` in this folder, one 
 
 Passwords travel unencrypted over plain `http`. Before you put it on the internet, or on a network you do not trust,
 put it behind a web server that adds `https` and sends `X-Forwarded-Proto: https`.
+
+**On a phone or as an app.** Open the tracker and choose **Install the app**, or on an iPhone, Share and then Add to Home
+Screen. Browsers offer this, and notifications outside the page, only over `https` or on the computer the server
+runs on. It needs the server to be reachable: only the empty page is kept on the device, never the projects.
 
 ## Where the data lives
 
@@ -104,6 +110,7 @@ in this folder can do this, so keep that computer's own login safe.
 | `backups.js` | Making, checking and restoring backups |
 | `store.js` | Rules about projects and tasks, used by the page and the server |
 | `app.js` | Views, forms, drag and drop |
+| `sw.js`, `manifest.webmanifest` | Installing, and notifications outside the page |
 | `styles.css` | The theme; its colors are at the top |
 
 Run the tests with `npm test`. The browser tests, which click through the real page, need a browser once:
