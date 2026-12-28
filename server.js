@@ -1,112 +1,76 @@
-/* Serves the page and its API. No packages to install: Node has the web server and SQLite built in. */
+/* Answers the page's requests. On Vercel, api/index.js hands them over and Vercel sends the page itself;
+   on a computer, commands.js does, and the page comes from here too. */
 "use strict";
-const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
-const crypto = require("node:crypto");
 const zlib = require("node:zlib");
-const { open, Refused, SESSION_DAYS } = require("./db.js");
-const { createBackups, replaceDatabase, inspect } = require("./backups.js");
+const { Refused, SESSION_DAYS } = require("./db.js");
+const { unpack, packPiece, nameFor } = require("./backups.js");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2",
   ".png": "image/png", ".webmanifest": "application/manifest+json; charset=utf-8",
 };
-/* Only these are public. The database and the server's own code are not. */
 const PUBLIC = /^\/(index\.html|app\.js|store\.js|sw\.js|styles\.css|manifest\.webmanifest|assets\/(fonts\/|izi\/)?[\w-]+\.(svg|png|webp|woff2))$/;
 const MB = 1024 * 1024;
 const FILE_LIMIT = 10 * MB;
 /* Pictures open in the browser. Everything else downloads, so an uploaded web page can never run here. */
 const PICTURES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 
-function createApp({ file, setupCode, backupDir }) {
-  const db = open(file);
-  const backups = backupDir ? createBackups({ db, dir: backupDir, file }) : undefined;
-  let restoring = false;
+const tokenOf = (req) => /(?:^|;\s*)session=([\w-]+)/.exec(req.headers.cookie || "")?.[1];
+function cookie(req, token) {
+  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  return { "Set-Cookie": `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? SESSION_DAYS * 86400 : 0}${secure}` };
+}
+async function body(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size <= limit) chunks.push(chunk);
+  }
+  if (size > limit) throw new Refused(413, `That is too big. The limit is ${limit / MB} MB.`);
+  return Buffer.concat(chunks);
+}
+function parse(data) {
+  try {
+    const value = JSON.parse(data.toString("utf8"));
+    if (value && typeof value === "object") return value;
+  } catch {
+    /* Said below */
+  }
+  throw new Refused(400, "That request was not understood.");
+}
+/* Sends text, packed when that is worth it: a tracker with 5,000 tasks is 14 times smaller this way. */
+function sendText(res, status, text, headers) {
+  const pack = text.length > 1400 && /\bgzip\b/.test(res.req.headers["accept-encoding"] ?? "");
+  const data = pack ? zlib.gzipSync(text, { level: 1 }) : Buffer.from(text);
+  res.writeHead(status, { ...headers, Vary: "Accept-Encoding", "Content-Length": data.length, ...(pack ? { "Content-Encoding": "gzip" } : {}) });
+  res.end(res.req.method === "HEAD" ? undefined : data);
+}
+function send(res, status, data, headers = {}) {
+  sendText(res, status, JSON.stringify(data), { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
+}
+/* Sends parts as they come, at the pace of whoever takes them. */
+async function sendParts(res, headers, parts) {
+  let gone = false;
+  res.once("close", () => (gone = true));
+  res.writeHead(200, { "Cache-Control": "private, no-store", ...headers });
+  for await (const part of parts) {
+    if (gone) return;
+    if (!res.write(part)) await new Promise((done) => res.once("drain", done).once("close", done));
+  }
+  res.end();
+}
 
-  /* Ten wrong passwords from one place for one email, then a 15 minute wait. A new password ends the wait. */
-  const misses = new Map();
-  function countMiss(key) {
-    const recent = (misses.get(key) || []).filter((at) => at > Date.now() - 15 * 60e3);
-    misses.set(key, [...recent, Date.now()]);
-    if (misses.size > 5000) misses.delete(misses.keys().next().value);
-  }
-  const blocked = (key) => (misses.get(key) || []).filter((at) => at > Date.now() - 15 * 60e3).length >= 10;
-
-  const tokenOf = (req) => /(?:^|;\s*)session=([\w-]+)/.exec(req.headers.cookie || "")?.[1];
-  function cookie(req, token) {
-    const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
-    return `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? SESSION_DAYS * 86400 : 0}${secure}`;
-  }
-  async function body(req, limit) {
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of req) {
-      size += chunk.length;
-      if (size <= limit) chunks.push(chunk);
+function createApp({ db, setupCode }) {
+  async function* piecesOf(fileId) {
+    for (let n = 0; ; n++) {
+      const data = await db.read((t) => t.piece(fileId, n));
+      if (!data) return;
+      yield { n, data };
     }
-    if (size > limit) throw new Refused(413, `That is too big. The limit is ${limit / MB} MB.`);
-    return Buffer.concat(chunks);
-  }
-  async function json(req) {
-    try {
-      const data = JSON.parse((await body(req, 4 * MB)).toString("utf8"));
-      if (data && typeof data === "object") return data;
-    } catch (error) {
-      if (error instanceof Refused) throw error;
-    }
-    throw new Refused(400, "That request was not understood.");
-  }
-  /* Sends text, packed when that is worth it: a tracker with 5,000 tasks is 14 times smaller this way. */
-  function sendText(res, status, text, headers) {
-    const pack = text.length > 1400 && /\bgzip\b/.test(res.req.headers["accept-encoding"] ?? "");
-    const data = pack ? zlib.gzipSync(text, { level: 1 }) : Buffer.from(text);
-    res.writeHead(status, { ...headers, Vary: "Accept-Encoding", "Content-Length": data.length, ...(pack ? { "Content-Encoding": "gzip" } : {}) });
-    res.end(res.req.method === "HEAD" ? undefined : data);
-  }
-  function send(res, status, data, headers = {}) {
-    sendText(res, status, JSON.stringify(data), { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
-  }
-
-  const stateFor = (user) =>
-    user.role === "admin" ? { ...db.state(user), backupProblem: backups?.problem() ?? "" } : db.state(user);
-
-  async function backupApi(req, res, user, method, name, action) {
-    if (user.role !== "admin") throw new Refused(403, "Only an admin can do that.");
-    if (!backups) throw new Refused(404, "There is nothing here.");
-    const tryTo = async (work) => {
-      try {
-        return await work();
-      } catch (error) {
-        if (error instanceof Refused) throw error;
-        throw new Refused(500, `That did not work. ${error.message}.`);
-      }
-    };
-    if (!name && !action) {
-      if (method === "POST") await tryTo(() => backups.make("manual"));
-      return send(res, 200, { backups: backups.list(), sameDisk: backups.sameDisk(), problem: backups.problem() });
-    }
-    const full = backups.find(name);
-    if (!full) throw new Refused(404, "That backup is not here any more.");
-    if (method === "GET" && action === "summary") return send(res, 200, await tryTo(() => inspect(full)));
-    if (method === "GET" && !action) {
-      res.writeHead(200, {
-        "Content-Type": "application/octet-stream", "Content-Length": fs.statSync(full).size, "Cache-Control": "no-store",
-        "Content-Disposition": `attachment; filename="tracker-${name}"`,
-      });
-      return fs.createReadStream(full).on("error", () => res.destroy()).pipe(res);
-    }
-    if (method === "POST" && action === "restore") {
-      restoring = true;
-      try {
-        await tryTo(() => backups.restore(name));
-      } finally {
-        restoring = false;
-      }
-      return send(res, 200, stateFor(user));
-    }
-    throw new Refused(404, "There is nothing here.");
   }
 
   async function api(req, res, url) {
@@ -116,110 +80,169 @@ function createApp({ file, setupCode, backupDir }) {
     if (req.method !== "GET" && origin && URL.parse(origin)?.host !== req.headers.host) {
       throw new Refused(403, "That request came from another site.");
     }
+    const token = tokenOf(req);
+    const signedIn = async (t) => {
+      const user = await t.userOf(token);
+      if (!user) throw new Refused(401, "You are signed out. Sign in and try again.", { setup: await t.isEmpty() });
+      return user;
+    };
+    const allowed = async (t) => {
+      const user = await signedIn(t);
+      if (user.mustChange) throw new Refused(403, "Choose your own password first.");
+      return user;
+    };
+    const admin = async (t) => {
+      const user = await allowed(t);
+      if (user.role !== "admin") throw new Refused(403, "Only an admin can do that.");
+      return user;
+    };
+    const input = async () => body(req, 4 * MB);
+    /* Makes a change, and answers with what the page shows after it. */
+    const change = async (work) => {
+      const data = await input();
+      return send(res, 200, await db.write(async (t) => {
+        const user = await allowed(t);
+        const extra = await work(t, user, parse(data));
+        return { ...(await t.state(user)), ...extra };
+      }));
+    };
 
+    /* ---- Without being signed in ---- */
     if (route === "POST /api/setup") {
-      const input = await json(req);
-      if (input.code !== setupCode) throw new Refused(403, "That setup code is not right. It is in the window where the server runs.");
-      return send(res, 200, {}, { "Set-Cookie": cookie(req, await db.setup(input)) });
+      const given = parse(await input());
+      if (!setupCode) throw new Refused(403, "Set SETUP_CODE in the tracker's settings on Vercel first, then deploy it again.");
+      if (given.code !== setupCode) throw new Refused(403, "That setup code is not right.");
+      return send(res, 200, {}, cookie(req, await db.setup(given)));
     }
     if (route === "POST /api/login") {
-      const input = await json(req);
-      const address = String(input.email).trim().toLowerCase();
-      const key = `${req.socket.remoteAddress} ${address} ${db.passwordMark(address)}`;
-      if (blocked(key)) throw new Refused(429, "Too many tries. Wait 15 minutes, then try again.");
-      try {
-        const token = await db.login(input);
-        misses.delete(key);
-        return send(res, 200, {}, { "Set-Cookie": cookie(req, token) });
-      } catch (error) {
-        if (error instanceof Refused) countMiss(key);
-        throw error;
-      }
+      const given = parse(await input());
+      return send(res, 200, {}, cookie(req, await db.login(given, req.socket.remoteAddress)));
     }
 
-    const token = tokenOf(req);
-    const user = db.userOf(token);
-    if (!user) return send(res, 401, { error: "You are signed out. Sign in and try again.", setup: db.isEmpty() });
+    /* ---- Before choosing their own password ---- */
+    if (route === "GET /api/state") {
+      return send(res, 200, await db.read(async (t) => {
+        const user = await signedIn(t);
+        return user.mustChange ? { me: user } : t.state(user);
+      }));
+    }
     if (route === "POST /api/logout") {
-      db.logout(token);
-      return send(res, 200, {}, { "Set-Cookie": cookie(req, "") });
+      await db.note((t) => t.logout(token));
+      return send(res, 200, {}, cookie(req, ""));
     }
     if (route === "POST /api/password") {
-      await db.changePassword(user, token, await json(req));
+      const given = await input();
+      const user = await db.read(signedIn);
+      await db.changePassword(user, token, parse(given));
       return send(res, 200, {});
     }
-    if (user.mustChange) {
-      if (route === "GET /api/state") return send(res, 200, { me: user });
-      throw new Refused(403, "Choose your own password first.");
-    }
 
-    if (restoring && req.method !== "GET") {
-      throw new Refused(503, "A backup is being restored. Try again in a moment.");
-    }
-
-    if (route === "GET /api/state") return send(res, 200, stateFor(user));
     /* Open pages ask this every few seconds, and fetch the rest only when it has changed. */
-    if (route === "GET /api/rev") return send(res, 200, { rev: db.rev() });
-    if (route === "POST /api/changes") {
-      const { ops } = await json(req);
-      if (restoring) throw new Refused(503, "A backup is being restored. Try again in a moment.");
-      db.change(user, ops);
-      return send(res, 200, stateFor(user));
-    }
+    if (route === "GET /api/rev") return send(res, 200, { rev: await db.read(async (t) => t.revFor(await allowed(t))) });
+
+    if (route === "POST /api/changes") return change((t, user, { ops }) => t.change(user, ops));
     if (route === "POST /api/notices/seen") {
-      const { taskId } = await json(req);
-      db.markSeen(user, typeof taskId === "string" ? taskId : undefined);
-      return send(res, 200, stateFor(user));
-    }
-    if (route === "POST /api/import") {
-      const added = db.importBackup(user, (await body(req, 20 * MB)).toString("utf8"));
-      return send(res, 200, { ...stateFor(user), added });
-    }
-    if (route === "POST /api/people") {
-      return send(res, 200, await db.addPerson(user, await json(req)));
-    }
-    const upload = /^POST \/api\/tasks\/([\w-]+)\/files$/.exec(route);
-    if (upload) {
-      db.addFile(user, upload[1], url.searchParams.get("name") ?? "", await body(req, FILE_LIMIT));
-      return send(res, 200, {});
+      return change((t, user, { taskId }) => t.markSeen(user, typeof taskId === "string" ? taskId : undefined));
     }
     if (route === "POST /api/timer") {
-      const { taskId, day } = await json(req);
-      const stopped = db.setTimer(user, typeof taskId === "string" ? taskId : undefined, day);
-      return send(res, 200, { ...stateFor(user), stopped });
+      return change(async (t, user, { taskId, day }) => ({ stopped: await t.setTimer(user, typeof taskId === "string" ? taskId : undefined, day) }));
     }
-    const time = /^(?:POST \/api\/tasks\/([\w-]+)\/time|DELETE \/api\/time\/(\d+))$/.exec(route);
+    if (route === "POST /api/import") {
+      const data = await body(req, 20 * MB);
+      return send(res, 200, await db.write(async (t) => {
+        const user = await admin(t);
+        const added = await t.importProjects(user, data.toString("utf8"));
+        return { ...(await t.state(user)), added };
+      }));
+    }
+    const time = /^(?:POST \/api\/tasks\/([\w-]+)\/time|DELETE \/api\/time\/(\d{1,9}))$/.exec(route);
+    if (time?.[1]) return change((t, user, entry) => t.addTime(user, time[1], entry));
     if (time) {
-      if (time[1]) db.addTime(user, time[1], await json(req));
-      else db.removeTime(user, Number(time[2]));
-      return send(res, 200, stateFor(user));
+      return send(res, 200, await db.write(async (t) => {
+        const user = await allowed(t);
+        await t.removeTime(user, Number(time[2]));
+        return t.state(user);
+      }));
     }
-    const file = /^(GET|DELETE) \/api\/files\/(\d+)$/.exec(route);
-    if (file?.[1] === "GET") {
-      const { name, data } = db.readFile(user, Number(file[2]));
-      const picture = PICTURES[path.extname(name).toLowerCase()];
-      res.writeHead(200, {
-        "Content-Type": picture ?? "application/octet-stream", "Content-Length": data.length, "Cache-Control": "private, no-store",
-        "Content-Disposition": `${picture ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
-      });
-      return res.end(data);
+
+    /* ---- People ---- */
+    const person = /^(?:POST \/api\/people|PATCH \/api\/people\/(\d{1,9}))$/.exec(route);
+    if (person) {
+      const data = await input();
+      return send(res, 200, await db.write(async (t) => {
+        const user = await admin(t);
+        return person[1] ? t.changePerson(user, Number(person[1]), parse(data)) : t.addPerson(user, parse(data));
+      }));
     }
-    if (file) {
-      db.removeFile(user, Number(file[2]));
+
+    /* ---- Files ---- */
+    const upload = /^POST \/api\/tasks\/([\w-]+)\/files$/.exec(route);
+    if (upload) {
+      const data = await body(req, FILE_LIMIT);
+      await db.write(async (t) => t.addFile(await allowed(t), upload[1], url.searchParams.get("name") ?? "", data));
       return send(res, 200, {});
     }
-    const backup = /^\/api\/backups(?:\/([\w-]+\.db)(?:\/(summary|restore))?)?$/.exec(url.pathname);
-    if (backup) return backupApi(req, res, user, req.method, backup[1], backup[2]);
-    const person = /^PATCH \/api\/people\/(\d+)$/.exec(route);
-    if (person) return send(res, 200, await db.changePerson(user, Number(person[1]), await json(req)));
+    const file = /^(GET|DELETE) \/api\/files\/(\d{1,9})$/.exec(route);
+    if (file?.[1] === "GET") {
+      const { id, name, size } = await db.read(async (t) => t.findFile(await allowed(t), Number(file[2])));
+      const picture = PICTURES[path.extname(name).toLowerCase()];
+      return sendParts(res, {
+        "Content-Type": picture ?? "application/octet-stream",
+        /* Vercel sends an answer over 4.5 MB only when its size is not said at the start. */
+        ...(size < 4 * MB ? { "Content-Length": size } : {}),
+        "Content-Disposition": `${picture ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
+      }, (async function* () {
+        for await (const { data } of piecesOf(id)) yield data;
+      })());
+    }
+    if (file) {
+      await db.write(async (t) => t.removeFile(await allowed(t), Number(file[2])));
+      return send(res, 200, {});
+    }
+
+    /* ---- Backups ---- */
+    if (route === "GET /api/backups") {
+      return send(res, 200, await db.read(async (t) => {
+        await admin(t);
+        return { backups: await t.backups() };
+      }));
+    }
+    if (route === "POST /api/backups") {
+      return send(res, 200, await db.write(async (t) => {
+        await admin(t);
+        await t.addBackup("manual");
+        return { backups: await t.backups() };
+      }));
+    }
+    const backup = /^(GET|POST) \/api\/backups\/(\d{1,9})(\/restore)?$/.exec(route);
+    if (backup?.[1] === "POST" && backup[3]) {
+      return send(res, 200, await db.write(async (t) => {
+        const user = await admin(t);
+        const { data } = await t.findBackup(Number(backup[2]));
+        await t.addBackup("before-restore");
+        await t.restore(unpack(data));
+        return t.state(user);
+      }));
+    }
+    if (backup?.[1] === "GET" && !backup[3]) {
+      const { at, files, data } = await db.read(async (t) => {
+        await admin(t);
+        return t.findBackup(Number(backup[2]));
+      });
+      return sendParts(res, {
+        "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${nameFor(at)}"`,
+      }, (async function* () {
+        yield data;
+        for (const id of files) for await (const piece of piecesOf(id)) yield packPiece(id, piece.n, piece.data);
+      })());
+    }
     throw new Refused(404, "There is nothing here.");
   }
 
   function page(req, res, url) {
     const name = url.pathname === "/" ? "/index.html" : url.pathname;
-    if (!["GET", "HEAD"].includes(req.method) || !PUBLIC.test(name)) throw new Refused(404, "There is nothing here.");
     const full = path.join(__dirname, "public", name);
-    if (!fs.existsSync(full)) throw new Refused(404, "There is nothing here.");
+    if (!["GET", "HEAD"].includes(req.method) || !PUBLIC.test(name) || !fs.existsSync(full)) throw new Refused(404, "There is nothing here.");
     const headers = { "Content-Type": TYPES[path.extname(name)], "Cache-Control": "no-cache" };
     if (/\.(html|js|css)$/.test(name)) return sendText(res, 200, fs.readFileSync(full, "utf8"), headers);
     res.writeHead(200, headers);
@@ -227,7 +250,7 @@ function createApp({ file, setupCode, backupDir }) {
     fs.createReadStream(full).pipe(res);
   }
 
-  const server = http.createServer(async (req, res) => {
+  async function handler(req, res) {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "same-origin");
     res.setHeader("Content-Security-Policy",
@@ -238,67 +261,13 @@ function createApp({ file, setupCode, backupDir }) {
       else page(req, res, url);
     } catch (error) {
       if (!(error instanceof Refused)) console.error(error);
-      if (res.headersSent) return res.end();
+      if (res.headersSent) return res.destroy(); /* So that what did arrive is not taken for the whole. */
       if (error instanceof Refused) send(res, error.status, { error: error.message, ...error.extra });
+      else if (error.unreachable) send(res, 503, { error: "The tracker cannot reach its database. Supabase may have paused it, or its address or password is not right." });
       else send(res, 500, { error: "Something went wrong on the server. Try again." });
     }
-  });
-  server.once("close", () => {
-    backups?.stop();
-    db.close();
-  });
-  return { server, db, backups };
+  }
+  return { handler };
 }
 
-/* Run by start.js. */
-async function main([command, argument]) {
-  const file = process.env.DB_FILE || path.join(__dirname, "data", "tracker.db");
-  const backupDir = process.env.BACKUP_DIR || path.join(path.dirname(file), "backups");
-  process.umask(0o077); /* The data and its backups are for this account on the computer only. */
-  if (command === "restore") {
-    try {
-      if (!argument) throw new Error("Say which backup: npm run restore -- data/backups/NAME.db");
-      const { projects, tasks, aside } = replaceDatabase(file, argument);
-      console.log(`Restored ${projects} projects and ${tasks} tasks, and the accounts as they were then.`);
-      if (aside) console.log(`What was there before is kept at ${aside}`);
-      process.exit(0);
-    } catch (error) {
-      console.error(error.message);
-      process.exit(1);
-    }
-  }
-  if (command === "recover") {
-    let db;
-    try {
-      if (!fs.existsSync(file)) throw new Error(`There is no tracker data at ${file}.`);
-      db = open(file);
-      const { name, email, password } = await db.recover(argument);
-      console.log(`${name} is an admin and can sign in again:\n\n  Email     ${email}\n  Password  ${password}\n`);
-      console.log("It works once: the tracker asks for a new password right after. No restart is needed.");
-    } catch (error) {
-      console.error(error.message);
-      process.exitCode = 1;
-    }
-    return db?.close();
-  }
-  const host = process.env.HOST || "127.0.0.1";
-  const port = Number(process.env.PORT) || 3000;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const setupCode = crypto.randomBytes(6).toString("hex");
-  const { server, db, backups } = createApp({ file, setupCode, backupDir });
-  server.listen(port, host, () => {
-    const address = `http://${["127.0.0.1", "0.0.0.0"].includes(host) ? "localhost" : host}:${port}/`;
-    console.log(`Project Tracker is running at ${address}`);
-    console.log(`Daily backups go to ${backupDir}`);
-    backups.schedule();
-    if (db.isEmpty()) console.log(`Create the first admin account here:\n  ${address}#/setup/${setupCode}`);
-  });
-  const stop = () => {
-    server.close();
-    server.closeAllConnections();
-  };
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
-}
-
-module.exports = { createApp, main };
+module.exports = { createApp };

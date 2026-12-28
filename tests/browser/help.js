@@ -2,11 +2,10 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
+const http = require("node:http");
 const { chromium } = require("playwright");
 const { createApp } = require("../../server.js");
+const { freshDatabase } = require("../help/database.js");
 
 /* Waits until `read` gives `want`, or anything truthy without one. */
 async function until(read, want) {
@@ -21,8 +20,8 @@ async function until(read, want) {
 
 function browserTest(name, steps) {
   test(name, { timeout: 60000 }, async (t) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tracker-browser-"));
-    const { server } = createApp({ file: path.join(dir, "t.db"), setupCode: "abc", backupDir: path.join(dir, "b") });
+    const { db, look } = freshDatabase();
+    const server = http.createServer(createApp({ db, setupCode: "abc" }).handler);
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
     const url = `http://127.0.0.1:${server.address().port}/`;
     const browser = await chromium.launch();
@@ -32,7 +31,6 @@ function browserTest(name, steps) {
         server.close(done);
         server.closeAllConnections();
       });
-      fs.rmSync(dir, { recursive: true, force: true });
     });
     const errors = [];
     /* Each page is a separate person: they share no cookies. */
@@ -71,7 +69,7 @@ function browserTest(name, steps) {
       await q.waitForSelector("body:not(.gated) main h1");
       return q;
     };
-    await steps({ p, page, url, setup, join, dir });
+    await steps({ p, page, url, setup, join, db, look });
     assert.deepEqual(errors, []);
   });
 }

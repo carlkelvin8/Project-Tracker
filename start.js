@@ -19,7 +19,12 @@ if (require.main === module) {
   };
   var env = require("path").join(__dirname, ".env");
   if (require("fs").existsSync(env)) process.loadEnvFile(env); /* What the terminal sets wins over the file. */
-  if (process.argv[2] === "setup") require("./setup.js").main(process.argv[3]);
-  else require("./server.js").main(process.argv.slice(2));
+  try {
+    require("pg");
+  } catch (error) {
+    console.error("Run npm install in this folder first.");
+    process.exit(1);
+  }
+  require("./commands.js").main(process.argv.slice(2));
 }
 module.exports = { newEnough: newEnough };

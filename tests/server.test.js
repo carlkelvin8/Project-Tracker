@@ -220,7 +220,7 @@ test("recovering an admin: new password, signed out, and no wait left from wrong
   assert.equal((await admin("GET", "/api/state")).status, 401);
   assert.equal((await login("password1")).status, 401);
   assert.equal((await login(password)).status, 200);
-  assert.equal((await out("GET", "/api/state")).data.me.mustChange, 1);
+  assert.equal((await out("GET", "/api/state")).data.me.mustChange, true);
 });
 
 test("recovering asks which account when that is not clear, and can restore a member's access", async (t) => {

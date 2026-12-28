@@ -1,45 +1,31 @@
 /* A running tracker for a test, and ways to use it as different people. */
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
+const http = require("node:http");
 const S = require("../../public/store.js");
 const { createApp } = require("../../server.js");
+const { freshDatabase } = require("./database.js");
 
-/* Runs the clean-up last in, first out. t.after() goes the other way, and Windows will not delete
-   a folder while the server still has the database in it open. */
-const cleanups = new WeakMap();
-function cleanUp(t, work) {
-  if (!cleanups.has(t)) {
-    cleanups.set(t, []);
-    t.after(async () => {
-      for (const next of cleanups.get(t).reverse()) await next();
-    });
-  }
-  cleanups.get(t).push(work);
-}
-function tempFolder(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tracker-"));
-  cleanUp(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
-  return dir;
-}
-
-async function start(t, options = {}) {
-  const { server, backups, db } = createApp({ file: ":memory:", setupCode: "code", ...options });
+async function start(t) {
+  const { db, drop, look } = freshDatabase();
+  const server = http.createServer(createApp({ db, setupCode: "code" }).handler);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  cleanUp(t, () => new Promise((done) => {
-    server.close(done); /* Also fine when a test has closed it already */
-    server.closeAllConnections();
-  }));
+  t.after(async () => {
+    await new Promise((done) => {
+      server.close(done);
+      server.closeAllConnections();
+    });
+    await drop();
+  });
   const base = `http://127.0.0.1:${server.address().port}`;
   const client = () => {
     let cookie = "";
-    return async (method, path, data, headers = {}) => {
+    return async (method, path, data, { raw: asBytes, ...headers } = {}) => {
       const raw = data === undefined || typeof data === "string" || data instanceof Uint8Array;
       const res = await fetch(base + path, { method, body: raw ? data : JSON.stringify(data), headers: { cookie, ...headers } });
       const set = res.headers.get("set-cookie");
       if (set) cookie = set.split(";")[0];
       const type = res.headers.get("content-type") || "";
+      if (asBytes) return { status: res.status, headers: res.headers, data: Buffer.from(await res.arrayBuffer()) };
       return { status: res.status, headers: res.headers, data: type.includes("json") ? await res.json() : await res.text() };
     };
   };
@@ -55,7 +41,7 @@ async function start(t, options = {}) {
     assert.equal((await call("POST", "/api/password", { current: data.password, next: "password2" })).status, 200);
     return call;
   };
-  return { client, admin, join, backups, server, db };
+  return { client, admin, join, db, look };
 }
 /* Does what the page does: change the state it has, and send the difference. */
 async function save(call, change, extra = {}) {
@@ -66,4 +52,4 @@ async function save(call, change, extra = {}) {
 }
 const withSite = (s) => S.saveTask(S.saveProject(s, { id: "p", name: "Site" }), { id: "a", projectId: "p", title: "A", comment: "Hi" });
 
-module.exports = { start, tempFolder, save, withSite };
+module.exports = { start, save, withSite };

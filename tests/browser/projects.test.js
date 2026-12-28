@@ -81,5 +81,5 @@ browserTest("projects, tasks, undo, backups as JSON, and phones", async ({ p, se
   assert(await p.isVisible("[data-act=logout]"));
   const q = await p.context().newPage();
   await q.goto(require("node:url").pathToFileURL(require("node:path").join(__dirname, "../../public/index.html")).href);
-  assert.match(await q.textContent("h1"), /Start the server/);
+  assert.match(await q.textContent("h1"), /at its own address/);
 });

@@ -47,7 +47,7 @@
       const res = await fetch(path, { method, body: data === undefined || typeof data === "string" || data instanceof Blob ? data : JSON.stringify(data) });
       return { ok: res.ok, status: res.status, ...(await res.json()) };
     } catch {
-      return { ok: false, status: 0, error: "The server did not answer. Check that it is running, then try again." };
+      return { ok: false, status: 0, error: "The server did not answer. Check that you are connected, then try again." };
     }
   }
   function take(data) {
@@ -68,6 +68,7 @@
     render();
   }
   let retry;
+  let offlineWords = "";
   async function load() {
     const res = await api("GET", "/api/state");
     if (res.ok) {
@@ -78,8 +79,10 @@
       gate = res.setup ? "setup" : "login";
       render();
     } else if (gate) {
-      if (gate !== "offline") {
+      const words = res.status ? res.error : "Check that you are connected.";
+      if (gate !== "offline" || words !== offlineWords) {
         gate = "offline";
+        offlineWords = words;
         render();
       }
       clearTimeout(retry);
@@ -730,28 +733,28 @@
   const whenText = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   function problemNote() {
     return backupProblem
-      ? `<p class="alert" role="alert"><b>The last backup failed.</b> ${esc(backupProblem)} It is tried again every hour.</p>` : "";
+      ? `<p class="alert" role="alert"><b>Backups need a look.</b> ${esc(backupProblem)}</p>` : "";
   }
   function backupsView() {
     if (!backupInfo) loadBackups();
-    const { backups = [], sameDisk } = backupInfo ?? {};
+    const { backups = [] } = backupInfo ?? {};
     const last = backups[0];
     return `<header class="page-head"><div><h1>Backups</h1>
-        <p class="about">${!backupInfo ? "Loading" : last ? `Last one ${esc(whenText(last.at))}. Each is checked after it is made.` : "None yet."}</p></div>
+        <p class="about">${!backupInfo ? "Loading" : last ? `Last one ${esc(whenText(last.at))}.` : "None yet."}</p></div>
         <div class="actions"><button type="button" class="btn primary" data-act="backup-now">Back up now</button></div></header>
       ${problemNote()}
-      ${sameDisk ? `<p class="alert soft"><b>These are on the same disk as the tracker.</b> If that disk fails, both are lost. To choose another drive or a synced folder, stop the tracker, run <code>npm run setup</code> and start it again. Or download one now and then.</p>` : ""}
+      ${last ? `<p class="alert soft"><b>These are in the same database as the tracker.</b> They undo mistakes, but if the database itself is lost, so are they. Download one now and then, and keep it somewhere else.</p>` : ""}
       ${backups.length ? `<ul class="rows people">${backups.map((b) => `<li>
         <div><b>${esc(whenText(b.at))}</b><p>${KINDS[b.kind]}</p></div><p>${sizeText(b.size)}</p>
-        <a href="/api/backups/${b.name}" download>Download</a>
-        <button type="button" data-act="restore" data-name="${b.name}" data-at="${b.at}">Restore</button></li>`).join("")}</ul>` : ""}
+        <a href="/api/backups/${b.id}" download>Download</a>
+        <button type="button" data-act="restore" data-id="${b.id}">Restore</button></li>`).join("")}</ul>` : ""}
       <p class="hint after">One is made every day. The newest of each of the last 7 days, 4 weeks and 6 months is kept. They hold everything, accounts included, so keep downloads private.</p>`;
   }
   async function loadBackups(method = "GET") {
     const res = await api(method, "/api/backups");
     if (!res.ok) return toast(res.error);
     backupInfo = res;
-    backupProblem = res.problem;
+    if (method === "POST") backupProblem = "";
     if (route().view === "backups") render();
     return res;
   }
@@ -759,7 +762,7 @@
     event.preventDefault();
     const form = event.target;
     const res = await sending(form, () => inTurn(async () => {
-      const done = await api("POST", `/api/backups/${form.dataset.name}/restore`);
+      const done = await api("POST", `/api/backups/${form.dataset.id}/restore`);
       if (done.ok) {
         backupInfo = null;
         take(done);
@@ -780,7 +783,7 @@
       title: "Set up the tracker", button: "Create the admin account", path: "/api/setup",
       text: "This first account is the admin. You add everyone else after this.",
       fields: [["name", "Your name", "text", "name"], ["email", "Email", "email", "username"],
-        ["password", "Password, 8 or more characters", "password", "new-password"], ["code", "Setup code, from the server window", "text", "off"]],
+        ["password", "Password, 8 or more characters", "password", "new-password"], ["code", "Setup code", "text", "off"]],
     },
     password: {
       title: "Choose your password", button: "Save and continue", path: "/api/password",
@@ -791,12 +794,12 @@
   function gateView() {
     if (gate === "loading") return "";
     if (gate === "file") {
-      return `<section class="hero blueprint first"><div><h1>Start the server first</h1>
-        <p>The tracker now keeps its projects in a shared database. In this folder, run <b>npm start</b>, then open the address it shows.</p>
+      return `<section class="hero blueprint first"><div><h1>Open the tracker at its own address</h1>
+        <p>Projects are in a shared database now, so this file does nothing by itself. Projects from before can still be exported here, and imported there.</p>
         <div class="actions">${localStorage.getItem(KEY) ? '<button type="button" class="btn sheet" data-act="export-old">Export the projects saved in this browser</button>' : ""}</div></div></section>`;
     }
     if (gate === "offline") {
-      return `<section class="hero blueprint first"><div><h1>The server is not answering</h1><p>Check that it is running, and that you are connected. This page tries again every few seconds.</p>
+      return `<section class="hero blueprint first"><div><h1>The server is not answering</h1><p>${esc(offlineWords)} This page tries again every few seconds.</p>
         <button type="button" class="btn sheet" data-act="reload">Try again</button></div></section>`;
     }
     const { title, text, fields, button } = GATES[gate];
@@ -806,7 +809,7 @@
           `<label>${label} <input name="${name}" type="${type}" autocomplete="${fill}" required${name === "next" || (gate === "setup" && name === "password") ? ' minlength="8"' : ""} value="${name === "code" ? esc(code) : ""}" /></label>`).join("")}</div>
         <p class="gate-error" role="alert"></p>
         <button type="submit" class="btn sheet">${button}</button>
-        ${gate === "login" ? `<details><summary>Forgot your password?</summary><p>Ask an admin to reset it under People. If you are the only admin, go to the computer the tracker runs on and run <b>npm run recover</b> in its folder.</p></details>` : ""}</div>
+        ${gate === "login" ? `<details><summary>Forgot your password?</summary><p>Ask an admin to reset it under People. If you are the only admin, whoever set the tracker up can run <b>npm run recover</b>. The README says how.</p></details>` : ""}</div>
         <img src="assets/izi/izi-${gate === "login" ? "developer" : "superhero"}.webp" width="440" height="440" alt="" /></form>`;
   }
 
@@ -1367,16 +1370,14 @@
       el.disabled = true;
       const res = await loadBackups("POST");
       el.disabled = false;
-      if (res) toast("Backed up and checked.");
+      if (res) toast("Backed up.");
     },
-    restore: async (el) => {
-      const { name, at } = el.dataset;
-      const res = await api("GET", `/api/backups/${name}/summary`);
-      if (!res.ok) return toast(res.error);
+    restore: (el) => {
+      const { id, at, projects, tasks } = backupInfo.backups.find((b) => b.id === Number(el.dataset.id));
       const dialog = $("#restore-dialog");
-      Object.assign($("form", dialog).dataset, { name, at });
+      Object.assign($("form", dialog).dataset, { id, at });
       $("#restore-when").textContent = whenText(at);
-      $("#restore-what").textContent = `${plural(res.projects, "project")} and ${plural(res.tasks, "task")}. There are ${plural(state.projects.length, "project")} and ${plural(state.tasks.length, "task")} now.`;
+      $("#restore-what").textContent = `${plural(projects, "project")} and ${plural(tasks, "task")}. There are ${plural(state.projects.length, "project")} and ${plural(state.tasks.length, "task")} now.`;
       $(".form-error", dialog).textContent = "";
       dialog.showModal();
     },

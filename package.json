@@ -3,16 +3,21 @@
   "version": "1.0.0",
   "private": true,
   "description": "Track projects, tasks and due dates.",
-  "engines": { "node": ">=22.16" },
+  "engines": {
+    "node": ">=22.16"
+  },
   "scripts": {
     "start": "node start.js",
-    "setup": "node start.js setup",
     "recover": "node start.js recover",
     "restore": "node start.js restore",
     "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js",
     "test:browser": "node --test tests/browser/*.test.js"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "playwright": "1.63.0"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
   }
 }

@@ -27,26 +27,41 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 
 ## Run it
 
-You need [Node](https://nodejs.org) 22.16 or later. There are no packages to install.
+You need [Node](https://nodejs.org) 22.16 or later, and a Postgres database, such as a free one from
+[Supabase](https://supabase.com). In this folder, make a file named `.env` with the address of the database. In Supabase
+it is under **Connect**, **Transaction pooler**; put your database password in it.
 
 ```
+DATABASE_URL=postgresql://postgres.abc:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres
+```
+
+Then:
+
+```
+npm install
 npm start
 ```
 
-The first time, it prints a link for creating the admin account. After that, open http://localhost:3000 and add
-everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in.
+The first time, it makes its tables and prints a link for creating the admin account. After that, open
+http://localhost:3000 and add everyone else under **People**. Each person gets a temporary password and chooses their own
+when they sign in.
 
-These can be set in the terminal, or in a file named `.env` in this folder, one `NAME=value` on each line.
+These can be set in the terminal, or in `.env`, one `NAME=value` on each line.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `DATABASE_URL` | | The address of the database, with its password. Keep it secret: it opens everything |
+| `SETUP_CODE` | a new one on each start | The code for creating the first admin account |
 | `PORT` | `3000` | The port |
 | `HOST` | `127.0.0.1` | Only this computer can connect. Use `0.0.0.0` to let others on your network in |
-| `DB_FILE` | `data/tracker.db` | Where the data is kept |
-| `BACKUP_DIR` | `backups`, next to the data | Where the daily backups go |
 
-Passwords travel unencrypted over plain `http`. Before you put it on the internet, or on a network you do not trust,
-put it behind a web server that adds `https` and sends `X-Forwarded-Proto: https`.
+**Coming from the version that kept its data in `data/tracker.db`?** This brings everything over, accounts and files too:
+
+```
+npm run restore -- data/tracker.db
+```
+
+It only reads that file. Everyone signs in again with the password they had.
 
 **On a phone or as an app.** Open the tracker and choose **Install the app**, or on an iPhone, Share and then Add to Home
 Screen. Browsers offer this, and notifications outside the page, only over `https` or on the computer the server
@@ -54,67 +69,61 @@ runs on. It needs the server to be reachable: only the empty page is kept on the
 
 ## Where the data lives
 
-Everything is in one SQLite file, `data/tracker.db`, which git ignores. Deleted projects and tasks leave it for good
-after 30 days. **Export a backup** saves only the projects and tasks as JSON, without the accounts, attached files
-or tracked time; importing one adds what is missing and replaces nothing. A project that was limited to some people comes in for
-admins only, until one of them picks the people again.
+Everything, attached files included, is in the database, in a schema named `tracker`. Supabase's public API does not offer
+that schema, and its tables let nobody in but their owner. Deleted projects and tasks leave it for good after 30 days.
+**Export a backup** saves only the projects and tasks as JSON, without the accounts, attached files or tracked time;
+importing one adds what is missing and replaces nothing. A project that was limited to some people comes in for admins only,
+until one of them picks the people again.
 
 ## Backups
 
-The server makes a full backup every day, while people keep working, and opens it to check that it is whole. It keeps
-the newest of each of the last 7 days, 4 weeks and 6 months. Admins see them under **Backups**, where they can also make
-one, download one, or restore one. If a backup fails, admins see it on the overview.
+The tracker makes a backup every day and keeps the newest of each of the last 7 days, 4 weeks and 6 months. Admins see them
+under **Backups**, where they can also make one, download one, or restore one. If one fails, or none is made for three days,
+admins see it on the overview. A removed file stays in the database until no backup has it any more.
 
-**Put them on another disk.** By default they sit next to the data, so they help with mistakes but not with a dead disk.
-This finds your other drives and synced folders, such as Google Drive or OneDrive, and lets you pick one:
-
-```
-npm run setup
-```
-
-It copies the backups made so far and saves the choice in `.env`. To name a folder yourself, use
-`npm run setup -- "path/to/folder"`. Backups include the accounts, so choose a folder that only you can open.
+**Keep some elsewhere.** They are in the same database, so they undo mistakes, but do not help when the database itself is
+lost. Download one now and then. Downloads hold everything, accounts included, so keep them where only you can open them.
 
 **Restoring in the app** brings back projects, tasks, comments, files and time. Accounts stay as they are now. The current
 state is backed up first.
 
-**If the server or its disk is gone**, set it up again, and before starting it run:
+**If the database is gone**, make a new one, put its address in `.env` and run:
 
 ```
-npm run restore -- path/to/backup.db
+npm run restore -- path/to/tracker-2026-01-31T03-00.backup
 ```
 
-This brings back everything, accounts included. A database that is already there is moved aside, not deleted.
+This brings back everything, accounts included. If the database is in use, what is there now becomes a backup first.
 
-**Moving from the earlier version**, which kept projects in the browser: open `public/index.html` in your browser,
-export the projects it offers, then sign in to the new one and import that file.
+**Moving from the very first version**, which kept projects in the browser: open `public/index.html` in that browser, export
+the projects it offers, then sign in to the new one and import that file.
 
-**Forgotten passwords.** An admin can reset anyone else's under **People**. If no admin can sign in, run this on the
-computer the tracker runs on, and add an email if there is more than one admin:
+**Forgotten passwords.** An admin can reset anyone else's under **People**. If no admin can sign in, run this in this folder,
+with `DATABASE_URL` in `.env`, and add an email if there is more than one admin:
 
 ```
 npm run recover -- name@example.com
 ```
 
-It makes that account an admin with a temporary password. The tracker can stay running. Anyone who can run commands
-in this folder can do this, so keep that computer's own login safe.
+It makes that account an admin with a temporary password. The tracker can stay running. Anyone who has `DATABASE_URL` can
+do this, so keep it safe.
 
 ## Code
 
 | File | What it holds |
 | --- | --- |
-| `server.js` | The web server and its API |
-| `db.js` | Accounts and data in SQLite |
-| `start.js` | Checks the Node version, reads `.env`, runs the command |
-| `setup.js` | Choosing where backups go |
-| `backups.js` | Making, checking and restoring backups |
+| `server.js` | The API, and the page when it runs on a computer |
+| `db.js` | Accounts and data: the tables, and everything that reads or changes them |
+| `postgres.js`, `supabase-ca.js` | The connection to the database |
+| `backups.js` | What a backup looks like, and which ones to keep |
+| `start.js`, `commands.js` | Checks the Node version, reads `.env`, runs the command |
 | `public/` | The page. Only this folder is ever sent to a browser |
 | `public/store.js` | Rules about projects and tasks, used by the page and the server |
 | `public/app.js` | Views, forms, drag and drop |
 | `public/sw.js`, `public/manifest.webmanifest` | Installing, and notifications outside the page |
 | `public/styles.css` | The theme; its colors are at the top |
 
-Run the tests with `npm test`. The browser tests, which click through the real page, need a browser once:
+Run the tests with `npm test`. They bring their own Postgres; to use a real one, set `TEST_DATABASE_URL`. The browser tests, which click through the real page, need a browser once:
 
 ```
 npm install
