@@ -110,9 +110,12 @@
       about: text(p.about),
       phase: oneOf(PHASES, p.phase, "active"),
       due: validDate(p.due),
+      /* null: everyone. Otherwise the ids of the people who can see it, besides admins. */
+      people: Array.isArray(p.people) ? [...new Set(p.people.filter(Number.isInteger))].sort((a, b) => a - b) : null,
       version: Number.isInteger(p.version) ? p.version : 0,
     };
   }
+  const canSee = (person, project) => person.role === "admin" || !project.people || project.people.includes(person.id);
   function cleanTask(t) {
     return {
       id: text(t.id) || newId(),
@@ -383,7 +386,7 @@
   }
 
   const api = {
-    newId, cleanProject, cleanTask, changes, diff, revert,
+    newId, canSee, cleanProject, cleanTask, changes, diff, revert,
     STATUSES, PRIORITIES, PHASES, REPEATS, TEMPLATES, validLink, startFrom, owners, workload, tasksFor, mentions, monthDays, label, empty, isoDate, addDays, parse, saveProject, saveTask,
     removeProject, removeTask, moveTask, isOverdue, progress, dueSoon, filterTasks, example,
   };

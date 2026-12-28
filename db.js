@@ -115,6 +115,10 @@ function open(file) {
   const db = new DatabaseSync(file);
   db.exec("pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 3000;");
   db.exec(SCHEMA);
+  /* Added later, so an older file does not have it yet. */
+  if (!db.prepare("select 1 from pragma_table_info('projects') where name = 'people'").get()) {
+    db.exec("alter table projects add column people text");
+  }
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -248,19 +252,31 @@ function open(file) {
   /* Changes whenever the person's password does. */
   const passwordMark = (address) => get("select password from users where email = ?", address)?.password.slice(-16) ?? "";
 
+  /* ---- Who can see what. Everything that reads or changes a project, task or file goes through here. ---- */
+  const toProject = (row) => ({ ...row, people: row.people ? JSON.parse(row.people) : null });
+  const projectSeenBy = (user, id) => {
+    const project = get("select * from projects where id = ?", id);
+    return project && S.canSee(user, toProject(project)) ? project : undefined;
+  };
+  /* The same words for deleted and hidden, so that they do not tell which it is. */
+  const notHere = (what) => new Refused(409, `This ${what} was deleted, or you can no longer see it.`, { gone: true });
+
   /* ---- Projects and tasks ---- */
   const toTask = ({ project_id, links, checklist, deleted_at, ...row }) => ({
     ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), log: [], files: [],
   });
   function state(user) {
-    const tasks = all("select * from tasks where deleted_at is null order by pos, id").map(toTask);
+    const projects = all("select id, name, client, about, phase, due, people, version from projects where deleted_at is null order by rowid")
+      .map(toProject).filter((p) => S.canSee(user, p));
+    const visible = new Set(projects.map((p) => p.id));
+    const tasks = all("select * from tasks where deleted_at is null order by pos, id").map(toTask).filter((t) => visible.has(t.projectId));
     const byId = new Map(tasks.map((t) => [t.id, t]));
     for (const e of all(
       `select l.*, coalesce(u.name, l.by_name) as by from log l
        join tasks t on t.id = l.task_id left join users u on u.id = l.user_id
        where t.deleted_at is null order by l.id`)) {
       const base = { id: e.id, at: e.at, by: e.by };
-      byId.get(e.task_id).log.push(
+      byId.get(e.task_id)?.log.push(
         e.comment ? { ...base, comment: e.comment, mine: e.user_id === user.id } : { ...base, field: e.field, from: e.old, to: e.new },
       );
     }
@@ -268,13 +284,12 @@ function open(file) {
       `select f.id, f.task_id, f.name, f.size, f.user_id, u.name as by from files f
        join tasks t on t.id = f.task_id join users u on u.id = f.user_id
        where t.deleted_at is null order by f.id`)) {
-      byId.get(f.task_id).files.push({ id: f.id, name: f.name, size: f.size, by: f.by, mine: f.user_id === user.id });
+      byId.get(f.task_id)?.files.push({ id: f.id, name: f.name, size: f.size, by: f.by, mine: f.user_id === user.id });
     }
     const people = all("select id, name, email, role, active from users order by name collate nocase").map((p) =>
-      user.role === "admin" ? { ...p, active: p.active === 1 } : { id: p.id, name: p.name, active: p.active === 1 });
+      user.role === "admin" ? { ...p, active: p.active === 1 } : { id: p.id, name: p.name, role: p.role, active: p.active === 1 });
     return {
-      rev, me: user, people, tasks, notices: notices(user),
-      projects: all("select id, name, client, about, phase, due, version from projects where deleted_at is null order by rowid"),
+      rev, me: user, people, tasks, projects, notices: notices(user).filter((n) => byId.has(n.taskId)),
     };
   }
 
@@ -288,16 +303,19 @@ function open(file) {
       run("insert into notices (user_id, task_id, log_id, kind, by_id, at) values (?, ?, ?, ?, ?, ?)", p.id, taskId, logId, kind, by.id, now());
     }
   }
-  const others = (user) => all("select id, name from users where active = 1 and id <> ?", user.id);
+  const others = (user, task) => {
+    const project = toProject(get("select people from projects where id = ?", task.projectId));
+    return all("select id, name, role from users where active = 1 and id <> ?", user.id).filter((p) => S.canSee(p, project));
+  };
   const isNamed = (name) => (p) => p.name.toLowerCase() === name.toLowerCase();
   function notifyOwner(user, old, task) {
     if (old && old.owner === task.owner) return;
     /* Someone who has not seen it yet does not need to know that it was theirs for a moment. */
     run("delete from notices where task_id = ? and kind = 'assigned' and seen = 0", task.id);
-    if (task.owner && task.status !== "done") notify("assigned", user, task.id, others(user).filter(isNamed(task.owner)));
+    if (task.owner && task.status !== "done") notify("assigned", user, task.id, others(user, task).filter(isNamed(task.owner)));
   }
   function notifyComment(user, task, comment, logId) {
-    const people = others(user);
+    const people = others(user, task);
     const named = new Set(S.mentions(comment, people.map((p) => p.name)).map((m) => m.name));
     const talking = new Set(all("select distinct user_id from log where task_id = ? and comment <> ''", task.id).map((l) => l.user_id));
     notify("mention", user, task.id, people.filter((p) => named.has(p.name)), logId);
@@ -327,24 +345,28 @@ function open(file) {
   const checkId = (id) => {
     if (!/^[\w-]{1,64}$/.test(id)) throw new Refused(400, "That change was not understood.");
   };
-  function saveProject(op) {
+  function saveProject(user, op) {
     const p = S.cleanProject(op.row);
     checkId(p.id);
     if (!p.name) throw new Refused(400, "Give the project a name.");
     const old = get("select * from projects where id = ?", p.id);
+    if (old && !projectSeenBy(user, p.id)) throw notHere("project");
     checkVersion(old, { ...op, row: p }, "project");
-    run(`insert into projects (id, name, client, about, phase, due, version) values (?, ?, ?, ?, ?, ?, ?)
+    /* Only admins choose who sees a project. From anyone else, it stays as it is. */
+    const people = user.role !== "admin" ? (old?.people ?? null) : p.people && JSON.stringify(p.people);
+    run(`insert into projects (id, name, client, about, phase, due, people, version) values (?, ?, ?, ?, ?, ?, ?, ?)
          on conflict (id) do update set name = excluded.name, client = excluded.client, about = excluded.about,
-         phase = excluded.phase, due = excluded.due, version = excluded.version, deleted_at = null`,
-      p.id, p.name, p.client, p.about, p.phase, p.due, (old?.version ?? 0) + 1);
+         phase = excluded.phase, due = excluded.due, people = excluded.people, version = excluded.version, deleted_at = null`,
+      p.id, p.name, p.client, p.about, p.phase, p.due, people, (old?.version ?? 0) + 1);
   }
   function saveTask(user, op, { silent = false } = {}) {
     const t = S.cleanTask(op.row);
     checkId(t.id);
     if (!t.title) throw new Refused(400, "Give the task a name.");
-    const project = get("select * from projects where id = ? and deleted_at is null", t.projectId);
-    if (!project) throw new Refused(409, "Someone deleted this project in the meantime.", { gone: true });
+    const project = projectSeenBy(user, t.projectId);
+    if (!project || project.deleted_at) throw notHere("project");
     const old = get("select * from tasks where id = ?", t.id);
+    if (old && !projectSeenBy(user, old.project_id)) throw notHere("task");
     checkVersion(old, { ...op, row: t }, "task");
     run(`insert into tasks (id, project_id, title, notes, owner, status, priority, due, repeat, anchor, links, checklist, pos, version)
          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -376,9 +398,11 @@ function open(file) {
     if (!Array.isArray(ops)) throw new Refused(400, "That change was not understood.");
     together(() => {
       for (const op of ops) {
-        if (op?.type === "project" && op.row) saveProject(op);
+        if (op?.type === "project" && op.row) saveProject(user, op);
         else if (op?.type === "task" && op.row) saveTask(user, op);
         else if (op?.type === "delete-task") {
+          const task = get("select project_id from tasks where id = ?", String(op.id));
+          if (task && !projectSeenBy(user, task.project_id)) throw notHere("task");
           run("update tasks set deleted_at = ?, version = version + 1 where id = ? and deleted_at is null", now(), String(op.id));
         } else if (op?.type === "delete-project") {
           adminOnly(user);
@@ -391,11 +415,12 @@ function open(file) {
   }
 
   /* ---- Files ---- */
-  const liveTask = (id) => {
-    if (!get("select 1 from tasks where id = ? and deleted_at is null", id)) throw new Refused(404, "Someone deleted this task in the meantime.");
+  const liveTask = (user, id) => {
+    const task = get("select project_id from tasks where id = ? and deleted_at is null", id);
+    if (!task || !projectSeenBy(user, task.project_id)) throw new Refused(404, notHere("task").message);
   };
   function addFile(user, taskId, name, data) {
-    liveTask(taskId);
+    liveTask(user, taskId);
     /* Keep the last part of a path, without control characters. */
     const clean = text(String(name).split(/[\\/]/).pop().replace(/\p{C}/gu, ""), 200, "That file needs a name of at most 200 characters.");
     together(() => {
@@ -404,14 +429,15 @@ function open(file) {
     });
     rev += 1;
   }
-  function readFile(id) {
-    const file = get("select f.name, f.data from files f join tasks t on t.id = f.task_id where f.id = ? and t.deleted_at is null", id);
-    if (!file) throw new Refused(404, "That file is not here any more.");
+  function readFile(user, id) {
+    const file = get("select f.name, f.data, t.project_id from files f join tasks t on t.id = f.task_id where f.id = ? and t.deleted_at is null", id);
+    if (!file || !projectSeenBy(user, file.project_id)) throw new Refused(404, "That file is not here any more.");
     return file;
   }
   function removeFile(user, id) {
     const file = get("select task_id, name, user_id from files where id = ?", id);
     if (!file) return;
+    liveTask(user, file.task_id);
     if (file.user_id !== user.id && user.role !== "admin") throw new Refused(403, "You can remove only the files you added.");
     together(() => {
       run("delete from files where id = ?", id);
@@ -434,7 +460,8 @@ function open(file) {
     together(() => {
       for (const p of data.projects) {
         if (has("projects", p.id)) continue;
-        saveProject({ row: { ...p, version: 0 } });
+        /* The ids in it belong to the accounts of wherever it was exported, so admins choose again. */
+        saveProject(user, { row: { ...p, people: p.people && [], version: 0 } });
         added.projects.push(p.id);
       }
       let pos = get("select max(pos) as pos from tasks").pos ?? 0;

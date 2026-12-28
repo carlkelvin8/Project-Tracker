@@ -197,7 +197,7 @@ function createApp({ file, setupCode, backupDir }) {
     }
     const file = /^(GET|DELETE) \/api\/files\/(\d+)$/.exec(route);
     if (file?.[1] === "GET") {
-      const { name, data } = db.readFile(Number(file[2]));
+      const { name, data } = db.readFile(user, Number(file[2]));
       const picture = PICTURES[path.extname(name).toLowerCase()];
       res.writeHead(200, {
         "Content-Type": picture ?? "application/octet-stream", "Content-Length": data.length, "Cache-Control": "private, no-store",

@@ -175,7 +175,7 @@
             ${n.comment ? `<q>${commentHtml(n.comment)}</q>` : ""}</button></li>`).join("")}</ul>`
         : '<p class="blank">Nothing yet. You will hear about it here when someone gives you a task, writes @ and your name in a comment, or comments on a task that is yours or that you commented on.</p>'}`;
   }
-  const names = () => state.people.filter((p) => p.active).map((p) => p.name);
+  const names = (project = {}) => state.people.filter((p) => p.active && S.canSee(p, project)).map((p) => p.name);
   function commentHtml(comment) {
     let from = 0;
     const parts = S.mentions(comment, names()).map((m) => {
@@ -342,7 +342,7 @@
     const done = S.progress(tasks);
     const late = tasks.filter((t) => S.isOverdue(t, today())).length;
     return `<a class="card" href="#/p/${esc(encodeURIComponent(p.id))}">
-      <span class="chip ${p.phase}">${S.label(S.PHASES, p.phase)}</span>
+      <span><span class="chip ${p.phase}">${S.label(S.PHASES, p.phase)}</span>${p.people ? ' <span class="chip">Limited</span>' : ""}</span>
       <h3>${esc(p.name)}</h3>
       ${p.client ? `<p>${esc(p.client)}</p>` : ""}
       <div class="card-foot">${bar(done)}
@@ -358,7 +358,7 @@
     }
     const tasks = tasksOf(id);
     const done = S.progress(tasks);
-    const facts = [p.client, S.label(S.PHASES, p.phase), p.due && `Due ${dateText(p.due)}`].filter(Boolean);
+    const facts = [p.client, S.label(S.PHASES, p.phase), p.due && `Due ${dateText(p.due)}`, p.people && `Seen by ${seenBy(p.people)}`].filter(Boolean);
     return `<header class="page-head"><div><h1>${esc(p.name)}</h1>
         <p class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</p>
         ${p.about ? `<p class="about">${esc(p.about)}</p>` : ""}</div>
@@ -375,6 +375,12 @@
         </section>`;
       }).join("")}</div>`;
   }
+
+  const seenBy = (ids) => {
+    if (!ids) return "everyone";
+    const people = state.people.filter((p) => p.active && p.role !== "admin" && ids.includes(p.id)).map((p) => p.name);
+    return people.length ? new Intl.ListFormat("en").format([...people, "admins"]) : "admins only";
+  };
 
   function boardCard(t) {
     return `<li class="task" draggable="true" data-task="${esc(t.id)}">
@@ -602,9 +608,15 @@
         ...state.projects.map((p) => [`project:${p.id}`, `Copy the tasks of ${p.name}`]),
       ]);
       $("#from-field").hidden = Boolean(row.id);
+      $("#access-field").hidden = !isAdmin();
+      const chosen = row.people ?? null;
+      const others = state.people.filter((p) => p.active && p.role !== "admin");
+      $("#access").innerHTML = [["", "Everyone"], ...others.map((p) => [p.id, p.name])]
+        .map(([id, name]) => `<label><input type="checkbox" value="${id}"${(id ? chosen?.includes(id) : !chosen) ? " checked" : ""} /><span>${esc(name)}</span></label>`).join("");
+      $("#access-words").textContent = seenBy(chosen);
     } else {
       form.elements.repeat.innerHTML = options(S.REPEATS);
-      $("#owners").innerHTML = [...new Set([...state.people.filter((p) => p.active).map((p) => p.name), ...S.owners(state)])].map((o) => `<option value="${esc(o)}"></option>`).join("");
+      $("#owners").innerHTML = [...new Set([...names(projectOf(row.projectId)), ...S.owners(state)])].map((o) => `<option value="${esc(o)}"></option>`).join("");
       $("#checklist").replaceChildren();
       for (const item of row.checklist || []) addItem(item);
       showLog();
@@ -636,6 +648,18 @@
     if (kind === "task" && row.id) markSeen(row.id);
   }
 
+  /* "Everyone" and the people under it exclude each other. With nothing chosen, only admins see it. */
+  function chosenPeople() {
+    const [all, ...people] = $("#access").querySelectorAll("input");
+    return all.checked ? null : people.filter((box) => box.checked).map((box) => Number(box.value));
+  }
+  $("#access").addEventListener("change", ({ target }) => {
+    const [all, ...people] = $("#access").querySelectorAll("input");
+    if (target !== all) all.checked = false;
+    else if (all.checked) for (const box of people) box.checked = false;
+    $("#access-words").textContent = seenBy(chosenPeople());
+  });
+
   /* ---- @ in a comment: who it could be, to pick with the arrow keys and Enter, or a tap ---- */
   const commentBox = $("#task-form").elements.comment;
   const whoList = $("#mentions");
@@ -646,7 +670,7 @@
   }
   function suggest() {
     const typed = typedName();
-    const found = typed === undefined ? [] : names().filter((n) => n !== me.name && ` ${n.toLowerCase()}`.includes(` ${typed}`));
+    const found = typed === undefined ? [] : names(projectOf($("#task-form").elements.projectId.value)).filter((n) => n !== me.name && ` ${n.toLowerCase()}`.includes(` ${typed}`));
     picked = 0;
     whoList.innerHTML = found.map((n, i) => `<li role="option" id="mention-${i}" data-act="mention" data-name="${esc(n)}">${esc(n)}</li>`).join("");
     whoList.hidden = !found.length;
@@ -799,6 +823,7 @@
         return settle(form, res);
       }
       const id = row.id || S.newId();
+      if (isAdmin()) row.people = chosenPeople();
       const res = await sending(form, () =>
         commit((now) => {
           const next = S.saveProject(now, { ...row, id });

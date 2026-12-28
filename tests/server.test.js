@@ -256,3 +256,53 @@ test("importing a backup notifies no one", async (t) => {
   assert.equal((await ben("GET", "/api/state")).data.tasks.length, 1);
   assert.deepEqual((await ben("GET", "/api/state")).data.notices, []);
 });
+
+test("a limited project does not exist for anyone else, whichever way they ask", async (t) => {
+  const { admin, join } = await start(t);
+  const [ben, cy] = [await join("Ben"), await join("Cy")];
+  const state = async (call) => (await call("GET", "/api/state")).data;
+  const id = async (name) => (await state(admin)).people.find((p) => p.name === name).id;
+  await save(admin, (s) => S.saveProject(withSite(s), { id: "open", name: "Open" }));
+  await ben("POST", "/api/tasks/a/files?name=plan.txt", "secret plan");
+  const fileId = (await state(ben)).tasks[0].files[0].id;
+  const { version } = (await state(ben)).tasks[0];
+  await save(admin, (s) => S.saveProject(s, { ...s.projects[0], people: [] }));
+  await save(admin, (s) => S.saveProject(s, { ...s.projects[0], people: [2, 2, "x"] }));
+  assert.equal(await id("Ben"), 2);
+  assert.deepEqual((await state(ben)).projects.map((p) => p.people), [[2], null]);
+  await save(admin, (s) => S.saveProject(s, { ...s.projects[0], people: [idOf(s, "Cy")] }));
+  assert.equal((await state(cy)).tasks.length, 1);
+
+  /* Ben is out now, though he added a file and knows every id. */
+  const seen = await state(ben);
+  assert.deepEqual([seen.projects.map((p) => p.id), seen.tasks, JSON.stringify(seen).includes("Site")], [["open"], [], false]);
+  const row = { id: "a", projectId: "p", title: "Mine", version };
+  for (const op of [
+    { type: "task", row }, { type: "task", row: { ...row, projectId: "open" } }, { type: "task", row: { ...row, id: "new" } },
+    { type: "delete-task", id: "a" }, { type: "project", row: { id: "p", name: "Mine", version: 4 } },
+  ]) assert.equal((await ben("POST", "/api/changes", { ops: [op] })).status, 409, JSON.stringify(op));
+  assert.equal((await ben("GET", `/api/files/${fileId}`)).status, 404);
+  assert.equal((await ben("DELETE", `/api/files/${fileId}`)).status, 404);
+  assert.equal((await ben("POST", "/api/tasks/a/files?name=x", "x")).status, 404);
+  assert.equal((await cy("GET", `/api/files/${fileId}`)).data.length > 0, true);
+  assert.equal((await state(admin)).tasks[0].title, "A");
+
+  /* No word of it reaches him either. */
+  await save(admin, (s) => S.saveTask(s, { ...s.tasks[0], owner: "Ben", comment: "@Ben @Cy" }));
+  assert.deepEqual([(await state(ben)).notices.length, (await state(cy)).notices.length], [0, 1]);
+});
+const idOf = (s, name) => s.people.find((p) => p.name === name).id;
+
+test("only admins choose who sees a project", async (t) => {
+  const { admin, join } = await start(t);
+  const ben = await join("Ben");
+  await save(admin, (s) => S.saveProject(s, { id: "p", name: "P", people: [2] }));
+  assert.equal((await save(ben, (s) => S.saveProject(s, { ...s.projects[0], name: "Q", people: null }))).status, 200);
+  await save(ben, (s) => S.saveProject(s, { id: "own", name: "Own", people: [] }));
+  assert.deepEqual((await admin("GET", "/api/state")).data.projects.map((p) => [p.name, p.people]), [["Q", [2]], ["Own", null]]);
+  /* In another tracker, person 2 is someone else. */
+  const { data } = await admin("GET", "/api/state");
+  const { admin: elsewhere } = await start(t);
+  await elsewhere("POST", "/api/import", JSON.stringify(data));
+  assert.deepEqual((await elsewhere("GET", "/api/state")).data.projects.map((p) => p.people), [[], null]);
+});

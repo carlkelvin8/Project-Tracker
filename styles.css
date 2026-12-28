@@ -333,8 +333,8 @@ dialog::backdrop { background: rgb(11 16 41 / 0.6); }
 /* The form is a drawing sheet: the name is the drawing, its facts sit in the title block */
 .plan { padding: 26px 28px 28px; box-shadow: inset 0 0 0 8px var(--blue), inset 0 0 0 9.5px rgba(255, 255, 255, 0.72); }
 .plan h2 { color: var(--pale); font-size: 15px; font-weight: 600; letter-spacing: 0; }
-.plan input:not([type="radio"]), .plan select { min-height: 32px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #fff; font-size: 16px; font-weight: 700; color-scheme: dark; }
-.specs input:not([type="radio"]) { min-height: 32px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #fff; font-size: 16px; font-weight: 700; color-scheme: dark; }
+.plan input:not([type="radio"], [type="checkbox"]), .plan select { min-height: 32px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #fff; font-size: 16px; font-weight: 700; color-scheme: dark; }
+.specs input:not([type="radio"], [type="checkbox"]) { min-height: 32px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #fff; font-size: 16px; font-weight: 700; color-scheme: dark; }
 .specs ::placeholder { color: var(--pale); font-weight: 500; }
 .specs.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .plan p.name { padding: 6px 0; font: 400 clamp(2rem, 6vw, 2.75rem)/1.2 var(--display); }
@@ -374,11 +374,13 @@ dialog::backdrop { background: rgb(11 16 41 / 0.6); }
 .specs legend { float: left; width: 100%; font-size: 14px; font-weight: 500; }
 .picks { display: flex; clear: both; gap: 4px; padding-top: 2px; margin-left: -10px; }
 .picks label { position: relative; display: block; padding: 3px 12px; border-radius: 99px; color: #fff; font-size: 15px; line-height: 26px; cursor: pointer; }
+.picks.many { flex-wrap: wrap; max-height: 68px; overflow-y: auto; }
+#access-words { color: #fff; }
 .picks label:hover { background: rgba(255, 255, 255, 0.16); }
 .picks label:has(input:checked) { background: #fff; color: var(--blue); font-weight: 800; }
 #project-dialog .specs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #project-dialog .specs > * { grid-column: span 2; }
-#project-dialog .specs > fieldset:has(+ [hidden]) { grid-column: 1 / -1; }
+#project-dialog .specs > fieldset:has(+ [hidden]), #project-dialog .specs > .full { grid-column: 1 / -1; }
 
 .tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--line); }
 .tabs button { min-height: 44px; padding: 0 12px; border-bottom: 3px solid transparent; color: var(--muted); font-size: 15px; font-weight: 700; }
@@ -438,7 +440,7 @@ dialog::backdrop { background: rgb(11 16 41 / 0.6); }
   .plan input.name { font-size: 1.75rem; }
   .specs, #project-dialog .specs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .specs > .wide, #task-dialog .specs > :first-child, #task-dialog .specs > :last-child { grid-column: 1 / -1; }
-  #project-dialog .specs > :not(.wide) { grid-column: span 1; }
+  #project-dialog .specs > :not(.wide, .full) { grid-column: span 1; }
   .track label { font-size: 14px; }
   .tabs { justify-content: space-between; gap: 0; padding: 6px 10px 0; }
   .tabs button { padding: 0 5px; font-size: 14px; white-space: nowrap; }

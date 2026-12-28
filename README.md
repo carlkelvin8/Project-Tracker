@@ -16,6 +16,7 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Templates**: start a project from a built-in one, or copy the tasks of any project
 - **Client report** for each project, to print or save as PDF. It leaves out owners, notes, comments, files, links and priorities
 - **Shared**: everyone signs in to the same projects, and sees changes as they happen. If two people edit the same task, the second is told before anything is replaced
+- **Access**: a project is for everyone, or only for the people an admin picks. Admins see all of them
 - **Roles**: members can add and change projects and tasks. Admins can also delete projects, import backups and manage people
 - Undo after deleting, plus backup export and import
 
@@ -46,7 +47,8 @@ put it behind a web server that adds `https` and sends `X-Forwarded-Proto: https
 
 Everything is in one SQLite file, `data/tracker.db`, which git ignores. Deleted projects and tasks leave it for good
 after 30 days. **Export a backup** saves only the projects and tasks as JSON, without the accounts or the attached
-files; importing one adds what is missing and replaces nothing.
+files; importing one adds what is missing and replaces nothing. A project that was limited to some people comes in for
+admins only, until one of them picks the people again.
 
 ## Backups
 

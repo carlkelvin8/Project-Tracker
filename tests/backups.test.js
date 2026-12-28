@@ -3,7 +3,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { DatabaseSync } = require("node:sqlite");
 const S = require("../store.js");
+const { open } = require("../db.js");
 const { expired, nameFor, readName, replaceDatabase } = require("../backups.js");
 const { start, tempFolder, save, withSite } = require("./help/tracker.js");
 
@@ -145,4 +147,15 @@ test("the restore command refuses while the tracker runs, then replaces everythi
   /* A broken database must not stop the rescue. */
   fs.writeFileSync(places.file, "garbage");
   assert.equal(replaceDatabase(places.file, full).tasks, 1);
+});
+
+test("a database from before projects could be limited still opens", (t) => {
+  const { file } = folder(t);
+  open(file).close();
+  const old = new DatabaseSync(file);
+  old.exec("alter table projects drop column people; insert into projects (id, name, client, about, phase, due, version) values ('p', 'P', '', '', 'active', '', 1)");
+  old.close();
+  const db = open(file);
+  assert.equal(db.state({ id: 1, role: "member" }).projects[0].people, null);
+  db.close();
 });
