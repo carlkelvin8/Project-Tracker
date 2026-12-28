@@ -44,7 +44,13 @@ function freshDatabase() {
     await exec(`set local search_path to ${schema}`);
     return query(text, values);
   });
-  return { db, drop, look };
+  /* As if a day went by since the last daily job */
+  const nextDay = async () => {
+    await look("update meta set backup_tried = ''");
+    await look("delete from backups where kind = 'auto'");
+    return db.daily();
+  };
+  return { db, drop, look, nextDay };
 }
 
 module.exports = { freshDatabase };

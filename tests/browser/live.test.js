@@ -7,8 +7,8 @@ browserTest("a page left alone keeps up by itself, and asks less when nobody use
   q.on("request", (request) => (asked += request.url().endsWith("/api/rev") ? 1 : 0));
   await q.clock.install();
   await q.goto(url);
-  await q.fill("[name=email]", "ana@example.com");
-  await q.fill("[name=password]", "password1");
+  await q.fill("#gate-form [name=email]", "ana@example.com");
+  await q.fill("#gate-form [name=password]", "password1");
   await q.click("#gate-form [type=submit]");
   await q.waitForSelector(".first [data-act=new-project]");
   await p.click("[data-act=example]");

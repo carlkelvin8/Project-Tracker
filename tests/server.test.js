@@ -202,7 +202,7 @@ test("an uploaded web page downloads and does not open", async (t) => {
 });
 
 test("a large file comes in parts, from one person, and up to 10 MB", async (t) => {
-  const { admin, join, db, look } = await start(t);
+  const { admin, join, look, nextDay } = await start(t);
   const ben = await join("Ben");
   await save(admin, withSite);
   const MB = 1024 * 1024;
@@ -213,7 +213,7 @@ test("a large file comes in parts, from one person, and up to 10 MB", async (t) 
   assert.equal((await ben("POST", `/api/tasks/a/files?name=x&upload=${id}`, "x")).status, 404);
   assert.equal((await admin("POST", `/api/uploads/${id}`, whole.subarray(4 * MB, 8 * MB))).data.size, 8 * MB);
   assert.equal((await admin("POST", `/api/uploads/${id}`, whole.subarray(0, 3 * MB))).status, 413);
-  await db.daily(); /* Leaves an upload alone while it is going on */
+  await nextDay(); /* Leaves an upload alone while it is going on */
   assert.equal((await admin("POST", `/api/tasks/a/files?name=big.bin&upload=${id}`, whole.subarray(8 * MB))).status, 200);
   const [file] = (await ben("GET", "/api/state")).data.tasks[0].files;
   assert.deepEqual([file.id, file.size], [id, whole.length]);
@@ -222,7 +222,7 @@ test("a large file comes in parts, from one person, and up to 10 MB", async (t) 
 
   await admin("POST", "/api/uploads", "never finished");
   await look("update uploads set at = '2020-01-01'");
-  await db.daily();
+  await nextDay();
   assert.deepEqual((await look("select distinct file_id as id from pieces")).map((p) => p.id), [id]);
 });
 

@@ -53,19 +53,18 @@ test("the daily job makes one when it is due, however often it is called", async
 });
 
 test("the daily job clears out what was deleted a month ago, but not a file that a backup still has", async (t) => {
-  const { admin, db, look } = await start(t);
+  const { admin, look, nextDay } = await start(t);
   await save(admin, withSite);
   for (const name of ["in-backup.txt", "gone.txt"]) {
     await admin("POST", `/api/tasks/a/files?name=${name}`, name);
     if (name === "in-backup.txt") await backUp(admin);
   }
   await save(admin, (s) => S.removeProject(s, "p"));
-  await db.daily();
+  await nextDay();
   assert.equal((await look("select * from tasks")).length, 1, "Undo still works");
   await look("update tasks set deleted_at = '2020-01-01'");
   await look("update projects set deleted_at = '2020-01-01'");
-  await look("delete from backups where kind = 'auto'");
-  await db.daily();
+  await nextDay();
   assert.deepEqual([(await look("select * from tasks")).length, (await look("select * from projects")).length], [0, 0]);
   assert.deepEqual((await look("select convert_from(data, 'UTF8') as words from pieces")).map((p) => p.words), ["in-backup.txt"]);
 });

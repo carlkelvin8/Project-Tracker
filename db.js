@@ -284,13 +284,17 @@ function open(sql, { schema = "tracker" } = {}) {
     });
   }
 
-  /* ---- Once a day: clears out what is old, and makes a backup ---- */
+  /* ---- Once a day: clears out what is old, and makes a backup. On Vercel anyone can call the address that runs
+     this, so it looks before it does anything, and tries at most once an hour. ---- */
   async function daily() {
-    const due = await write(async (t) => {
+    if (!(await read((t) => t.dailyDue()))) return false;
+    const mine = await write(async (t) => {
+      if (!(await t.dailyDue())) return false; /* Another call was first. */
+      await t.startDaily();
       await t.clearOut();
-      return t.backupDue();
+      return true;
     });
-    if (!due) return false;
+    if (!mine) return false;
     try {
       await write((t) => t.addBackup("auto"));
       return true;
@@ -701,13 +705,11 @@ function operations(query, revAtStart, cache, remember) {
     const since = last ?? created;
     return since < daysFromNow(-3) ? `The last daily backup was made on ${since.slice(0, 10)}. Look at the cron job in Vercel.` : "";
   }
-  /* At most one try an hour, as anyone can call the address that runs this. */
-  async function backupDue() {
+  async function dailyDue() {
     const { last, tried } = await get("select (select max(at) from backups where kind = 'auto') as last, backup_tried as tried from meta");
-    if (last > daysFromNow(-20 / 24) || tried > daysFromNow(-1 / 24)) return false;
-    await run("update meta set backup_tried = ?", now());
-    return true;
+    return !(last > daysFromNow(-20 / 24) || tried > daysFromNow(-1 / 24));
   }
+  const startDaily = () => run("update meta set backup_tried = ?", now());
   const setCounters = async () => {
     for (const [table, column] of Object.entries(COUNTED)) {
       await run(`select setval(pg_get_serial_sequence('${table}', '${column}'), greatest(nextval(pg_get_serial_sequence('${table}', '${column}')), (select max(${column}) from ${table})))`);
@@ -738,6 +740,7 @@ function operations(query, revAtStart, cache, remember) {
   }
   const addPiece = (fileId, n, data) => run("insert into pieces values (?, ?, ?)", fileId, n, data);
   async function replaceAll({ tables }) {
+    await run("set local idle_in_transaction_session_timeout = 0"); /* Sending it all can take a while from home. */
     for (const table of ["sessions", "misses", "uploads", "notices", "timers", "files", "log", "times", "tasks", "projects", "users"]) await run(`delete from ${table}`);
     for (const table of KEPT) await insertAll(table, tables[table]);
     const short = await get(`select f.name from files f where f.size <> (select coalesce(sum(length(p.data)), 0) from pieces p where p.file_id = f.id)`);
@@ -766,7 +769,7 @@ function operations(query, revAtStart, cache, remember) {
   return {
     revFor, isEmpty, users, userByEmail, insertUser, startSession, userOf, logout, countTry, forgetTries, setPassword, changeUser,
     addPerson, changePerson, state, change, markSeen, importProjects, addPart, addFile, findFile, piece, removeFile, addTime, removeTime, setTimer,
-    backups, findBackup, addBackup, setProblem, backupDue, restore, reserveFiles, addPiece, replaceAll, clearOut,
+    backups, findBackup, addBackup, setProblem, dailyDue, startDaily, restore, reserveFiles, addPiece, replaceAll, clearOut,
   };
 }
 

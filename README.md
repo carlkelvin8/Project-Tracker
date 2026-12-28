@@ -25,11 +25,32 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   tracker is open
 - Undo after deleting, plus backup export and import
 
-## Run it
+## Put it online
 
-You need [Node](https://nodejs.org) 22.16 or later, and a Postgres database, such as a free one from
-[Supabase](https://supabase.com). In this folder, make a file named `.env` with the address of the database. In Supabase
-it is under **Connect**, **Transaction pooler**; put your database password in it.
+It runs on [Vercel](https://vercel.com), and keeps its data in [Supabase](https://supabase.com). Nothing else is needed.
+
+1. **Supabase.** Make a project in the region **Southeast Asia (Singapore)**, and save the database password it gives you.
+   Then choose **Connect**, **Transaction pooler**, and copy the address. Put your password in it where it says so.
+2. **Vercel.** Import this repository as a new project. Before you deploy, add two environment variables, for
+   **Production** only:
+   - `DATABASE_URL`: the address from step 1
+   - `SETUP_CODE`: a long random code that you make up
+3. **Deploy**, then open the address Vercel gives you. Enter the setup code, and you have the first admin account. Add
+   everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in.
+
+After this, every push to `main` deploys by itself. The tables are made, and later brought up to date, by the tracker.
+
+- **Another region?** Set the same one for both: `regions` in `vercel.json` has Vercel's name for it. Far apart, every click is slow.
+- **Previews** of other branches say that `DATABASE_URL` is not set. That is on purpose: they should not work on the real data.
+  To use them, give them the address of a second Supabase project.
+- **Plans.** Vercel's free Hobby plan is for personal, non-commercial use; a business needs Pro. Supabase's free plan has
+  500 MB for the database and 5 GB of traffic a month, and pauses a project after a week without use. The daily backup counts
+  as use.
+
+## Run it on a computer
+
+For trying things out, or for the commands below. You need [Node](https://nodejs.org) 22.16 or later. In this folder, make a
+file named `.env` with one line, the address from step 1:
 
 ```
 DATABASE_URL=postgresql://postgres.abc:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres
@@ -42,20 +63,19 @@ npm install
 npm start
 ```
 
-The first time, it makes its tables and prints a link for creating the admin account. After that, open
-http://localhost:3000 and add everyone else under **People**. Each person gets a temporary password and chooses their own
-when they sign in.
+It is at http://localhost:3000. With the address of the hosted tracker, this shows the same projects.
 
 These can be set in the terminal, or in `.env`, one `NAME=value` on each line.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `DATABASE_URL` | | The address of the database, with its password. Keep it secret: it opens everything |
-| `SETUP_CODE` | a new one on each start | The code for creating the first admin account |
+| `SETUP_CODE` | a new one, shown when it starts | The code for creating the first admin account |
 | `PORT` | `3000` | The port |
 | `HOST` | `127.0.0.1` | Only this computer can connect. Use `0.0.0.0` to let others on your network in |
 
-**Coming from the version that kept its data in `data/tracker.db`?** This brings everything over, accounts and files too:
+**Coming from the version that kept its data in `data/tracker.db`?** This brings everything over to the database in `.env`,
+accounts and files too:
 
 ```
 npm run restore -- data/tracker.db
@@ -114,6 +134,7 @@ do this, so keep it safe.
 | --- | --- |
 | `server.js` | The API, and the page when it runs on a computer |
 | `db.js` | Accounts and data: the tables, and everything that reads or changes them |
+| `api/index.js`, `vercel.json` | What Vercel runs, and how |
 | `postgres.js`, `supabase-ca.js` | The connection to the database |
 | `backups.js` | What a backup looks like, and which ones to keep |
 | `start.js`, `commands.js` | Checks the Node version, reads `.env`, runs the command |

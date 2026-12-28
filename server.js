@@ -4,6 +4,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const zlib = require("node:zlib");
+const { Readable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
 const { Refused, SESSION_DAYS } = require("./db.js");
 const { unpack, packPiece, nameFor } = require("./backups.js");
 
@@ -63,17 +65,18 @@ function send(res, status, data, headers = {}) {
 }
 /* Sends parts as they come, at the pace of whoever takes them. */
 async function sendParts(res, headers, parts) {
-  let gone = false;
-  res.once("close", () => (gone = true));
   res.writeHead(200, { "Cache-Control": "private, no-store", ...headers });
-  for await (const part of parts) {
-    if (gone) return;
-    if (!res.write(part)) await new Promise((done) => res.once("drain", done).once("close", done));
+  try {
+    await pipeline(Readable.from(parts, { objectMode: false, highWaterMark: 1 }), res);
+  } catch (error) {
+    if (error.code !== "ERR_STREAM_PREMATURE_CLOSE") throw error; /* That one only means that they stopped it. */
   }
-  res.end();
 }
 
-function createApp({ db, setupCode }) {
+/* `hosted`: behind Vercel, which puts the visitor's address in a header, and lets nobody else set it. */
+function createApp({ db, setupCode, hosted = false }) {
+  const placeOf = (req) => (hosted ? req.headers["x-forwarded-for"]?.split(",")[0].trim() : req.socket.remoteAddress);
+
   async function* piecesOf(fileId) {
     for (let n = 0; ; n++) {
       const data = await db.read((t) => t.piece(fileId, n));
@@ -124,8 +127,11 @@ function createApp({ db, setupCode }) {
     }
     if (route === "POST /api/login") {
       const given = parse(await body(req));
-      return send(res, 200, {}, cookie(req, await db.login(given, req.socket.remoteAddress)));
+      return send(res, 200, {}, cookie(req, await db.login(given, placeOf(req))));
     }
+
+    /* Called once a day by Vercel. Anyone can call it, and it does nothing when it is not due. */
+    if (route === "GET /api/daily") return send(res, 200, { made: await db.daily() });
 
     /* ---- Before choosing their own password ---- */
     if (route === "GET /api/state") {

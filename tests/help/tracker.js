@@ -6,7 +6,7 @@ const { createApp } = require("../../server.js");
 const { freshDatabase } = require("./database.js");
 
 async function start(t) {
-  const { db, drop, look } = freshDatabase();
+  const { db, drop, look, nextDay } = freshDatabase();
   const server = http.createServer(createApp({ db, setupCode: "code" }).handler);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(async () => {
@@ -41,7 +41,7 @@ async function start(t) {
     assert.equal((await call("POST", "/api/password", { current: data.password, next: "password2" })).status, 200);
     return call;
   };
-  return { client, admin, join, db, look };
+  return { client, admin, join, db, look, nextDay };
 }
 /* Does what the page does: change the state it has, and send the difference. */
 async function save(call, change, extra = {}) {

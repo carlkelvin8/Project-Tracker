@@ -46,9 +46,9 @@ function browserTest(name, steps) {
     const p = await page();
     const setup = async () => {
       await p.goto(`${url}#/setup/abc`);
-      await p.fill("[name=name]", "Ana");
-      await p.fill("[name=email]", "ana@example.com");
-      await p.fill("[name=password]", "password1");
+      await p.fill("#gate-form [name=name]", "Ana");
+      await p.fill("#gate-form [name=email]", "ana@example.com");
+      await p.fill("#gate-form [name=password]", "password1");
       await p.click("#gate-form [type=submit]");
       await p.waitForSelector(".first [data-act=new-project]");
     };

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Track projects, tasks and due dates.",
   "engines": {
-    "node": ">=22.16"
+    "node": ">=22.16 <25"
   },
   "scripts": {
     "start": "node start.js",

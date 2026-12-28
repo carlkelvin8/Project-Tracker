@@ -42,7 +42,12 @@ async function start(db) {
       console.log(`Or bring everything from before: stop this, then run\n  npm run restore -- ${OLD_DATA}`);
     }
   }
+  /* On Vercel, a cron job does this. */
+  const daily = () => db.daily().catch((error) => console.error(error));
+  const timer = setInterval(daily, 3600e3);
+  daily();
   const stop = () => {
+    clearInterval(timer);
     server.close(() => db.close());
     server.closeAllConnections();
   };
