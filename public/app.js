@@ -72,7 +72,7 @@
     const res = await api("GET", "/api/state");
     if (res.ok) {
       take(res);
-      if (!gate) listen();
+      lookLater();
     } else if (res.status === 401) {
       me = null;
       gate = res.setup ? "setup" : "login";
@@ -90,22 +90,37 @@
   let queue = Promise.resolve();
   const inTurn = (work) => (queue = queue.then(work, work));
 
-  let events;
-  function listen() {
-    if (events) return;
-    events = new EventSource("/api/events");
-    events.onmessage = (event) => {
-      if (Number(event.data) === rev) return;
-      if (dragged) stale = true; /* Rebuilding the board now would drop the card. */
-      else inTurn(load);
-    };
-    events.onerror = () => {
-      if (events.readyState !== EventSource.CLOSED) return;
-      events = null;
-      inTurn(load);
-    };
-  }
+  /* Asks whether anyone changed something: every 5 seconds while this page is in use, less often when it is not,
+     and at once when someone comes back to it. */
+  let nextLook;
+  let looking = false;
+  let lastUse = Date.now();
   let stale = false;
+  function lookLater() {
+    clearTimeout(nextLook);
+    nextLook = setTimeout(look, document.hidden ? 60e3 : Date.now() - lastUse > 60e3 ? 30e3 : 5e3);
+  }
+  async function look() {
+    if (gate || looking) return;
+    looking = true;
+    const had = rev;
+    const res = await api("GET", "/api/rev");
+    looking = false;
+    /* When `rev` moved while this was on its way, the answer may be the older of the two. */
+    if (res.status === 401 || (res.ok && res.rev !== rev && had === rev)) {
+      if (dragged) stale = true; /* Rebuilding the board now would drop the card. */
+      else await inTurn(load);
+    }
+    lookLater();
+  }
+  function used() {
+    const back = Date.now() - lastUse > 60e3;
+    lastUse = Date.now();
+    if (back) look();
+  }
+  for (const event of ["pointerdown", "keydown", "wheel"]) window.addEventListener(event, used, { passive: true });
+  window.addEventListener("focus", look);
+  document.addEventListener("visibilitychange", () => (document.hidden ? lookLater() : look()));
 
   /* ---- Saving ---- */
   /* `change` gets the current state and returns the next one. `message` may be text, or a function of the two.

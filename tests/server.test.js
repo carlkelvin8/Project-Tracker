@@ -14,7 +14,7 @@ test("setup needs the code, and works once", async (t) => {
 test("nothing is readable without signing in, and server files are never served", async (t) => {
   const { client } = await start(t);
   const out = client();
-  for (const [method, path] of [["GET", "/api/state"], ["GET", "/api/events"], ["POST", "/api/changes"], ["POST", "/api/import"], ["POST", "/api/people"]]) {
+  for (const [method, path] of [["GET", "/api/state"], ["GET", "/api/rev"], ["POST", "/api/changes"], ["POST", "/api/import"], ["POST", "/api/people"]]) {
     assert.equal((await out(method, path, method === "POST" ? {} : undefined)).status, 401, path);
   }
   for (const path of ["/db.js", "/server.js", "/data/tracker.db", "/assets/..%2fdb.js", "/package.json"]) {
@@ -64,10 +64,8 @@ test("members share the data but not the admin's powers", async (t) => {
 test("removing access signs the person out at once", async (t) => {
   const { admin, join } = await start(t);
   const ben = await join("Ben");
-  const openPage = ben("GET", "/api/events"); /* Ends when the server closes it */
-  await new Promise((done) => setTimeout(done, 50));
   assert.equal((await admin("PATCH", "/api/people/2", { active: false })).status, 200);
-  assert.equal((await openPage).status, 200);
+  assert.equal((await ben("GET", "/api/rev")).status, 401);
   assert.equal((await ben("GET", "/api/state")).status, 401);
   assert.equal((await ben("POST", "/api/login", { email: "ben@a.test", password: "password2" })).status, 401);
   assert.equal((await admin("PATCH", "/api/people/1", { active: false })).status, 400);
@@ -86,6 +84,17 @@ test("two people editing one task: the second is told", async (t) => {
   assert.equal((await ben("GET", "/api/state")).data.tasks[0].title, "A");
   await save(admin, (s) => S.removeTask(s, "a"));
   assert.equal((await ben("POST", "/api/changes", { ops: S.diff(old, edit) })).data.gone, true);
+});
+
+test("an open page can tell that something changed, and what it has is the newest", async (t) => {
+  const { admin, join } = await start(t);
+  const ben = await join("Ben");
+  const rev = async () => (await ben("GET", "/api/rev")).data.rev;
+  const { data } = await ben("GET", "/api/state");
+  assert.equal(await rev(), data.rev);
+  await save(admin, withSite);
+  assert.notEqual(await rev(), data.rev);
+  assert.equal(await rev(), (await ben("GET", "/api/state")).data.rev);
 });
 
 test("undo brings back a project with its tasks and comments, and spares later work", async (t) => {

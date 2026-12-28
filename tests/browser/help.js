@@ -36,9 +36,11 @@ function browserTest(name, steps) {
     });
     const errors = [];
     /* Each page is a separate person: they share no cookies. */
-    const page = async (options = {}) => {
+    const page = async ({ slow, ...options } = {}) => {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
       const p = await context.newPage();
+      /* Coming back to a page makes it look for changes at once, so the tests need not wait for the clock. */
+      if (!slow) await p.addInitScript(() => setInterval(() => window.dispatchEvent(new Event("focus")), 400));
       p.setDefaultTimeout(10000);
       p.on("pageerror", (error) => errors.push(error.message));
       return p;

@@ -24,14 +24,6 @@ function createApp({ file, setupCode, backupDir }) {
   const db = open(file);
   const backups = backupDir ? createBackups({ db, dir: backupDir, file }) : undefined;
   let restoring = false;
-  const listeners = new Set();
-  const tellEveryone = (which = () => true) => {
-    for (const l of listeners) if (which(l)) l.res.write(`data: ${db.rev()}\n\n`);
-  };
-  const heartbeat = setInterval(() => {
-    for (const { res } of listeners) res.write(": still here\n\n");
-  }, 25000);
-  heartbeat.unref();
 
   /* Ten wrong passwords from one place for one email, then a 15 minute wait. A new password ends the wait. */
   const misses = new Map();
@@ -112,8 +104,7 @@ function createApp({ file, setupCode, backupDir }) {
       } finally {
         restoring = false;
       }
-      send(res, 200, stateFor(user));
-      return tellEveryone();
+      return send(res, 200, stateFor(user));
     }
     throw new Refused(404, "There is nothing here.");
   }
@@ -167,54 +158,41 @@ function createApp({ file, setupCode, backupDir }) {
     }
 
     if (route === "GET /api/state") return send(res, 200, stateFor(user));
-    if (route === "GET /api/events") {
-      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
-      res.write(`data: ${db.rev()}\n\n`);
-      const listener = { res, userId: user.id };
-      listeners.add(listener);
-      res.on("close", () => listeners.delete(listener));
-      return;
-    }
+    /* Open pages ask this every few seconds, and fetch the rest only when it has changed. */
+    if (route === "GET /api/rev") return send(res, 200, { rev: db.rev() });
     if (route === "POST /api/changes") {
       const { ops } = await json(req);
       if (restoring) throw new Refused(503, "A backup is being restored. Try again in a moment.");
       db.change(user, ops);
-      send(res, 200, stateFor(user));
-      return tellEveryone();
+      return send(res, 200, stateFor(user));
     }
     if (route === "POST /api/notices/seen") {
       const { taskId } = await json(req);
       db.markSeen(user, typeof taskId === "string" ? taskId : undefined);
-      send(res, 200, stateFor(user));
-      return tellEveryone((l) => l.userId === user.id); /* Only their own other pages show it. */
+      return send(res, 200, stateFor(user));
     }
     if (route === "POST /api/import") {
       const added = db.importBackup(user, (await body(req, 20 * MB)).toString("utf8"));
-      send(res, 200, { ...stateFor(user), added });
-      return tellEveryone();
+      return send(res, 200, { ...stateFor(user), added });
     }
     if (route === "POST /api/people") {
-      send(res, 200, await db.addPerson(user, await json(req)));
-      return tellEveryone();
+      return send(res, 200, await db.addPerson(user, await json(req)));
     }
     const upload = /^POST \/api\/tasks\/([\w-]+)\/files$/.exec(route);
     if (upload) {
       db.addFile(user, upload[1], url.searchParams.get("name") ?? "", await body(req, FILE_LIMIT));
-      send(res, 200, {});
-      return tellEveryone();
+      return send(res, 200, {});
     }
     if (route === "POST /api/timer") {
       const { taskId, day } = await json(req);
       const stopped = db.setTimer(user, typeof taskId === "string" ? taskId : undefined, day);
-      send(res, 200, { ...stateFor(user), stopped });
-      return tellEveryone();
+      return send(res, 200, { ...stateFor(user), stopped });
     }
     const time = /^(?:POST \/api\/tasks\/([\w-]+)\/time|DELETE \/api\/time\/(\d+))$/.exec(route);
     if (time) {
       if (time[1]) db.addTime(user, time[1], await json(req));
       else db.removeTime(user, Number(time[2]));
-      send(res, 200, stateFor(user));
-      return tellEveryone();
+      return send(res, 200, stateFor(user));
     }
     const file = /^(GET|DELETE) \/api\/files\/(\d+)$/.exec(route);
     if (file?.[1] === "GET") {
@@ -228,23 +206,12 @@ function createApp({ file, setupCode, backupDir }) {
     }
     if (file) {
       db.removeFile(user, Number(file[2]));
-      send(res, 200, {});
-      return tellEveryone();
+      return send(res, 200, {});
     }
     const backup = /^\/api\/backups(?:\/([\w-]+\.db)(?:\/(summary|restore))?)?$/.exec(url.pathname);
     if (backup) return backupApi(req, res, user, req.method, backup[1], backup[2]);
     const person = /^PATCH \/api\/people\/(\d+)$/.exec(route);
-    if (person) {
-      const id = Number(person[1]);
-      send(res, 200, await db.changePerson(user, id, await json(req)));
-      /* Their open pages reconnect, and find out what changed for them. */
-      for (const l of listeners) {
-        if (l.userId !== id) continue;
-        listeners.delete(l); /* Writing to it after end() would stop the server. */
-        l.res.end();
-      }
-      return tellEveryone();
-    }
+    if (person) return send(res, 200, await db.changePerson(user, Number(person[1]), await json(req)));
     throw new Refused(404, "There is nothing here.");
   }
 
@@ -277,7 +244,6 @@ function createApp({ file, setupCode, backupDir }) {
     }
   });
   server.once("close", () => {
-    clearInterval(heartbeat);
     backups?.stop();
     db.close();
   });
