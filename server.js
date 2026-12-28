@@ -14,7 +14,7 @@ const TYPES = {
 };
 const PUBLIC = /^\/(index\.html|app\.js|store\.js|sw\.js|styles\.css|manifest\.webmanifest|assets\/(fonts\/|izi\/)?[\w-]+\.(svg|png|webp|woff2))$/;
 const MB = 1024 * 1024;
-const FILE_LIMIT = 10 * MB;
+const LIMIT = 4 * MB; /* Vercel takes at most 4.5 MB in one request. Larger files come in parts. */
 /* Pictures open in the browser. Everything else downloads, so an uploaded web page can never run here. */
 const PICTURES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 
@@ -23,14 +23,14 @@ function cookie(req, token) {
   const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
   return { "Set-Cookie": `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? SESSION_DAYS * 86400 : 0}${secure}` };
 }
-async function body(req, limit) {
+async function body(req) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size <= limit) chunks.push(chunk);
+    if (size <= LIMIT) chunks.push(chunk);
   }
-  if (size > limit) throw new Refused(413, `That is too big. The limit is ${limit / MB} MB.`);
+  if (size > LIMIT) throw new Refused(413, "That is too big to send at once.");
   return Buffer.concat(chunks);
 }
 function parse(data) {
@@ -41,6 +41,15 @@ function parse(data) {
     /* Said below */
   }
   throw new Refused(400, "That request was not understood.");
+}
+/* The page packs what it imports, so that a large one fits in one request. */
+function unpackImport(data) {
+  if (data[0] !== 0x1f) return data;
+  try {
+    return zlib.gunzipSync(data, { maxOutputLength: 50 * MB });
+  } catch {
+    throw new Refused(400, "That file is damaged, or larger than 50 MB.");
+  }
 }
 /* Sends text, packed when that is worth it: a tracker with 5,000 tasks is 14 times smaller this way. */
 function sendText(res, status, text, headers) {
@@ -96,10 +105,9 @@ function createApp({ db, setupCode }) {
       if (user.role !== "admin") throw new Refused(403, "Only an admin can do that.");
       return user;
     };
-    const input = async () => body(req, 4 * MB);
     /* Makes a change, and answers with what the page shows after it. */
     const change = async (work) => {
-      const data = await input();
+      const data = await body(req);
       return send(res, 200, await db.write(async (t) => {
         const user = await allowed(t);
         const extra = await work(t, user, parse(data));
@@ -109,13 +117,13 @@ function createApp({ db, setupCode }) {
 
     /* ---- Without being signed in ---- */
     if (route === "POST /api/setup") {
-      const given = parse(await input());
+      const given = parse(await body(req));
       if (!setupCode) throw new Refused(403, "Set SETUP_CODE in the tracker's settings on Vercel first, then deploy it again.");
       if (given.code !== setupCode) throw new Refused(403, "That setup code is not right.");
       return send(res, 200, {}, cookie(req, await db.setup(given)));
     }
     if (route === "POST /api/login") {
-      const given = parse(await input());
+      const given = parse(await body(req));
       return send(res, 200, {}, cookie(req, await db.login(given, req.socket.remoteAddress)));
     }
 
@@ -131,7 +139,7 @@ function createApp({ db, setupCode }) {
       return send(res, 200, {}, cookie(req, ""));
     }
     if (route === "POST /api/password") {
-      const given = await input();
+      const given = await body(req);
       const user = await db.read(signedIn);
       await db.changePassword(user, token, parse(given));
       return send(res, 200, {});
@@ -148,7 +156,7 @@ function createApp({ db, setupCode }) {
       return change(async (t, user, { taskId, day }) => ({ stopped: await t.setTimer(user, typeof taskId === "string" ? taskId : undefined, day) }));
     }
     if (route === "POST /api/import") {
-      const data = await body(req, 20 * MB);
+      const data = unpackImport(await body(req));
       return send(res, 200, await db.write(async (t) => {
         const user = await admin(t);
         const added = await t.importProjects(user, data.toString("utf8"));
@@ -168,7 +176,7 @@ function createApp({ db, setupCode }) {
     /* ---- People ---- */
     const person = /^(?:POST \/api\/people|PATCH \/api\/people\/(\d{1,9}))$/.exec(route);
     if (person) {
-      const data = await input();
+      const data = await body(req);
       return send(res, 200, await db.write(async (t) => {
         const user = await admin(t);
         return person[1] ? t.changePerson(user, Number(person[1]), parse(data)) : t.addPerson(user, parse(data));
@@ -176,10 +184,16 @@ function createApp({ db, setupCode }) {
     }
 
     /* ---- Files ---- */
-    const upload = /^POST \/api\/tasks\/([\w-]+)\/files$/.exec(route);
-    if (upload) {
-      const data = await body(req, FILE_LIMIT);
-      await db.write(async (t) => t.addFile(await allowed(t), upload[1], url.searchParams.get("name") ?? "", data));
+    const part = /^POST \/api\/uploads(?:\/(\d{1,9}))?$/.exec(route);
+    if (part) {
+      const data = await body(req);
+      return send(res, 200, await db.note(async (t) => t.addPart(await allowed(t), part[1] && Number(part[1]), data)));
+    }
+    const added = /^POST \/api\/tasks\/([\w-]+)\/files$/.exec(route);
+    if (added) {
+      const data = await body(req);
+      const upload = /^\d{1,9}$/.exec(url.searchParams.get("upload"));
+      await db.write(async (t) => t.addFile(await allowed(t), added[1], url.searchParams.get("name") ?? "", data, upload ? Number(upload[0]) : undefined));
       return send(res, 200, {});
     }
     const file = /^(GET|DELETE) \/api\/files\/(\d{1,9})$/.exec(route);
@@ -188,8 +202,8 @@ function createApp({ db, setupCode }) {
       const picture = PICTURES[path.extname(name).toLowerCase()];
       return sendParts(res, {
         "Content-Type": picture ?? "application/octet-stream",
-        /* Vercel sends an answer over 4.5 MB only when its size is not said at the start. */
-        ...(size < 4 * MB ? { "Content-Length": size } : {}),
+        /* Vercel's limit of 4.5 MB is for answers that are sent whole, so a larger one goes without its size. */
+        ...(size < LIMIT ? { "Content-Length": size } : {}),
         "Content-Disposition": `${picture ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
       }, (async function* () {
         for await (const { data } of piecesOf(id)) yield data;

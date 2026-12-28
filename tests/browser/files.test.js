@@ -14,7 +14,7 @@ browserTest("files are added, opened and removed", async ({ p, setup }) => {
       mimeType: "image/webp",
       buffer: fs.readFileSync(require("node:path").join(__dirname, "../../public/assets/izi/izi-working.webp")),
     },
-    f("<i>brief.pdf", 2500000),
+    f("<i>brief.pdf", 9500000),
     f("big.zip", 10485761),
   ]);
   assert.match(await p.textContent("#task-form .form-error"), /big\.zip/);
@@ -31,7 +31,7 @@ browserTest("files are added, opened and removed", async ({ p, setup }) => {
   await n.close();
   const [d] = await Promise.all([p.waitForEvent("download", { timeout: 6000 }), p.click('#files a:has-text("brief")')]);
   assert.match(d.suggestedFilename(), /brief/);
-  assert.equal(fs.statSync(await d.path()).size, 2500000);
+  assert.equal(fs.statSync(await d.path()).size, 9500000);
   await p.click("[data-act=remove-file] >> nth=0");
   await p.click("#task-form [data-act=close]");
   await p.waitForSelector("text=2 files");

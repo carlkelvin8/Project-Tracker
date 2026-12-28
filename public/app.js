@@ -1037,6 +1037,18 @@
     showFiles();
     countTabs();
   });
+  /* Large files go in parts, because the server takes at most this much at once. */
+  const PART = 4 * 1024 * 1024;
+  async function sendFile(taskId, file) {
+    let upload = "";
+    let from = 0;
+    for (; file.size - from > PART; from += PART) {
+      const res = await api("POST", `/api/uploads${upload && `/${upload}`}`, file.slice(from, from + PART));
+      if (!res.ok) return res;
+      upload = res.id;
+    }
+    return api("POST", `/api/tasks/${encodeURIComponent(taskId)}/files?name=${encodeURIComponent(file.name)}&upload=${upload}`, file.slice(from));
+  }
   /* Returns what went wrong, if anything. What was not sent stays in the form for another try. */
   async function sendFiles(taskId) {
     for (const id of [...goneFiles]) {
@@ -1045,7 +1057,7 @@
       goneFiles = goneFiles.filter((gone) => gone !== id);
     }
     for (const file of [...newFiles]) {
-      const res = await api("POST", `/api/tasks/${encodeURIComponent(taskId)}/files?name=${encodeURIComponent(file.name)}`, file);
+      const res = await sendFile(taskId, file);
       if (!res.ok) return `The task is saved, but "${file.name}" was not added. ${res.error}`;
       newFiles = newFiles.filter((f) => f !== file);
     }
@@ -1431,7 +1443,8 @@
     event.target.value = "";
     if (!file) return;
     inTurn(async () => {
-      const res = await api("POST", "/api/import", file);
+      const packed = await new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+      const res = await api("POST", "/api/import", packed);
       if (!res.ok) return toast(res.error);
       take(res);
       const { projects, tasks } = res.added;

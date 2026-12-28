@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { gzipSync } = require("node:zlib");
 const S = require("../public/store.js");
 const { start, save, withSite } = require("./help/tracker.js");
 
@@ -133,6 +134,9 @@ test("importing adds what is missing and replaces nothing", async (t) => {
   assert.deepEqual(res.data.added, { projects: 1, tasks: 1 });
   assert.deepEqual([res.data.tasks[0].title, res.data.tasks[0].log.length], ["A", 2]);
   assert.equal((await admin("POST", "/api/import", "nope")).status, 400);
+  await save(admin, (s) => S.removeProject(s, "p"));
+  assert.equal((await admin("POST", "/api/import", gzipSync(backup))).data.added.projects, 1);
+  assert.equal((await admin("POST", "/api/import", gzipSync(backup).subarray(0, 50))).status, 400);
 });
 
 test("comments and changes carry the name of whoever is signed in, not a name the browser sends", async (t) => {
@@ -197,10 +201,34 @@ test("an uploaded web page downloads and does not open", async (t) => {
   assert.match(headers.get("content-disposition"), /^attachment/);
 });
 
-test("files over the limit are refused, and Undo keeps a deleted task's files", async (t) => {
+test("a large file comes in parts, from one person, and up to 10 MB", async (t) => {
+  const { admin, join, db, look } = await start(t);
+  const ben = await join("Ben");
+  await save(admin, withSite);
+  const MB = 1024 * 1024;
+  const whole = Buffer.from(Uint8Array.from({ length: 9.5 * MB }, (_, i) => (i * 7) % 251));
+  assert.equal((await admin("POST", "/api/tasks/a/files?name=big", whole)).status, 413);
+  const { id } = (await admin("POST", "/api/uploads", whole.subarray(0, 4 * MB))).data;
+  assert.equal((await ben("POST", `/api/uploads/${id}`, "x")).status, 404);
+  assert.equal((await ben("POST", `/api/tasks/a/files?name=x&upload=${id}`, "x")).status, 404);
+  assert.equal((await admin("POST", `/api/uploads/${id}`, whole.subarray(4 * MB, 8 * MB))).data.size, 8 * MB);
+  assert.equal((await admin("POST", `/api/uploads/${id}`, whole.subarray(0, 3 * MB))).status, 413);
+  await db.daily(); /* Leaves an upload alone while it is going on */
+  assert.equal((await admin("POST", `/api/tasks/a/files?name=big.bin&upload=${id}`, whole.subarray(8 * MB))).status, 200);
+  const [file] = (await ben("GET", "/api/state")).data.tasks[0].files;
+  assert.deepEqual([file.id, file.size], [id, whole.length]);
+  assert.ok((await ben("GET", `/api/files/${id}`, undefined, { raw: true })).data.equals(whole));
+  assert.equal((await admin("POST", `/api/uploads/${id}`, "more")).status, 404, "it is finished");
+
+  await admin("POST", "/api/uploads", "never finished");
+  await look("update uploads set at = '2020-01-01'");
+  await db.daily();
+  assert.deepEqual((await look("select distinct file_id as id from pieces")).map((p) => p.id), [id]);
+});
+
+test("Undo keeps a deleted task's files", async (t) => {
   const { admin } = await start(t);
   await save(admin, withSite);
-  assert.equal((await admin("POST", "/api/tasks/a/files?name=big", new Uint8Array(10 * 1024 * 1024 + 1))).status, 413);
   await admin("POST", "/api/tasks/a/files?name=ok.txt", "hello");
   const gone = await save(admin, (s) => S.removeTask(s, "a"));
   assert.equal((await admin("GET", "/api/files/1")).status, 404);
