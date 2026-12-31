@@ -9,6 +9,7 @@
     <link rel="icon" href="assets/mark.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="assets/icon-apple.png" />
     <link rel="manifest" href="manifest.webmanifest" />
+    <script src="theme.js"></script>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -32,6 +33,11 @@
       <nav id="nav" aria-label="Main"></nav>
       <div class="side-foot" id="side-foot">
         <p id="who"></p>
+        <fieldset class="theme"><legend class="sr-only">Theme</legend><div class="picks">
+          <label><input type="radio" name="theme" value="" autocomplete="off" /><span>Auto</span></label>
+          <label><input type="radio" name="theme" value="light" autocomplete="off" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" autocomplete="off" /><span>Dark</span></label>
+        </div></fieldset>
         <button type="button" data-act="install" id="install" hidden>Install the app</button>
         <button type="button" data-act="export">Export a backup</button>
         <button type="button" data-act="import" id="import">Import a backup</button>

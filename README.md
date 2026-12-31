@@ -21,6 +21,7 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Shared**: everyone signs in to the same projects, and sees changes within seconds. If two people edit the same task, both changes are kept; if they changed the same thing, the second is asked first
 - **Access**: a project is for everyone, or only for the people an admin picks. Admins see all of them
 - **Roles**: members can add and change projects and tasks. Admins can also delete projects, import backups and manage people
+- **Light and dark**: follows the device, or pick one at the bottom of the menu. Printing is always light
 - **Installable** on phones and computers, with its own icon. Notifications can also show outside the page while the
   tracker is open
 - Undo after deleting, plus backup export and import
@@ -141,6 +142,7 @@ do this, so keep it safe.
 | `public/` | The page. Only this folder is ever sent to a browser |
 | `public/store.js` | Rules about projects and tasks, used by the page and the server |
 | `public/app.js` | Views, forms, drag and drop |
+| `public/theme.js` | Light or dark, set before the page is drawn |
 | `public/sw.js`, `public/manifest.webmanifest` | Installing, and notifications outside the page |
 | `public/styles.css` | The theme; its colors are at the top |
 
