@@ -27,6 +27,9 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   do what any of them can
 - **Readiness**: the checklist for the first day of operations, with who sees to each item, by when, its documents, and what
   is in the way. It can start with the usual ones
+- **Products**: the portfolio by priority, each from an idea through market research, customer validation and an approval to
+  development and launch. With its research, backlog, first version, milestones, prices and launch list, and a roadmap by
+  quarter. It says what is missing before a product can be approved or launched
 - **Settings** for the whole company, on one page. Whoever can approve in an area can change what is about it
 - **Activity log**: every change to the company's records, sign-ins and rights: by whom, when, from what, to what
 - **Search** in everything you may see, with Ctrl K, or Command K on a Mac

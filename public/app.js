@@ -1511,7 +1511,8 @@
     stale = false;
   });
 
-  window.addEventListener("hashchange", () => {
+  const pathOf = (url) => url.split("#")[1]?.split("?")[0];
+  window.addEventListener("hashchange", ({ oldURL, newURL }) => {
     if (gate) return;
     backupInfo = null;
     openMenu(false);
@@ -1519,6 +1520,7 @@
     const { view, page, id } = route();
     if (view === "desk" && id) markSeen({ about: page?.kind, recordId: id });
     render();
+    if (pathOf(oldURL) === pathOf(newURL)) return; /* Another tab of the same page */
     window.scrollTo(0, 0);
     main.focus({ preventScroll: true });
   });

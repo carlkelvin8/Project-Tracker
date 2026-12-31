@@ -22,10 +22,13 @@ const notHere = (k) => new Refused(404, `This ${k.one} was deleted, or you can n
 /* The day a column has, in the Philippines when it is a moment */
 const dayIn = (column, f) => (f.type === "moment" ? `(${column} at time zone '${K.ZONE}')::date` : column);
 const listed = (words) => new Intl.ListFormat("en").format(words);
+/* What has to be there before something can go on, as [words, whether it is]. The page shows the same list. */
+const need = (heading, checks) => {
+  const missing = checks.filter(([, ok]) => !ok).map(([words]) => words[0].toLowerCase() + words.slice(1));
+  if (missing.length) throw new Refused(409, `${heading} First: ${listed(missing)}.`);
+};
 
 const refs = (k) => Object.values(k.fields).filter((f) => f.type === "ref");
-/* Every field anywhere that points to this kind */
-const pointers = (kind) => Object.entries(K.KINDS).flatMap(([from, k]) => refs(k).filter((f) => f.to === kind).map((f) => ({ from, column: snake(f.name) })));
 
 /* `special` has what some kinds need beyond this: see desk/index.js. */
 function records({ all, get, run, workAtStart }, special) {
@@ -304,7 +307,7 @@ function records({ all, get, run, workAtStart }, special) {
     if (!K.canRemove(user, kind, row)) throw k.remove === false || k.sealed?.includes(row.status) ? new Refused(409, k.keepWords ?? `This ${k.one} is kept, so it cannot be deleted.`) : noAccess();
     const used = [];
     await asServer(async () => {
-      for (const { from, column } of pointers(kind)) {
+      for (const { kind: from, column } of K.pointers(kind)) {
         const { n } = await get(`select count(*)::integer as n from ${from} where ${column} = ? and deleted_at is null`, id);
         if (n) used.push(`${n} ${n === 1 ? K.KINDS[from].one : K.KINDS[from].many}`);
       }
@@ -440,7 +443,7 @@ function records({ all, get, run, workAtStart }, special) {
   /* What was deleted before then goes for good, with everything on it, once nothing points to it any more. */
   async function clearRecords(before) {
     for (const kind of Object.keys(K.KINDS)) {
-      const free = pointers(kind).map(({ from, column }) => ` and id not in (select ${column} from ${from} where ${column} is not null)`).join("");
+      const free = K.pointers(kind).map(({ kind: from, column }) => ` and id not in (select ${column} from ${from} where ${column} is not null)`).join("");
       const gone = (await all(`delete from ${kind} where deleted_at < ?::timestamptz${free} returning id`, before)).map((row) => row.id);
       if (!gone.length) continue;
       for (const table of ["remarks", "approvals", "moves", "files"]) await run(`delete from ${table} where kind = ? and record_id = any (array(select jsonb_array_elements_text(?::jsonb)::integer))`, kind, JSON.stringify(gone));
@@ -453,4 +456,4 @@ function records({ all, get, run, workAtStart }, special) {
   return { become, asServer, asPerson, openForFiles, clearRecords, touched, work: () => work, tell, peopleWith, list, exported, names, find, one, page, save, put, remove, putBack, act, waiting, addRemark, removeRemark, log, setting };
 }
 
-module.exports = { records, snake, dayIn, noAccess, notHere, known };
+module.exports = { records, snake, dayIn, noAccess, notHere, known, need };

@@ -2,7 +2,7 @@
    notifications outside the page. Projects and tasks are never kept here: nothing under /api/ goes through it. */
 "use strict";
 const CACHE = "page-2";
-const PAGE = ["./", "theme.js", "store.js", "kinds.js", "kinds/company.js", "kinds/readiness.js", "ui.js", "desk.js", "sheet.js", "areas/company.js", "areas/readiness.js", "areas/settings.js", "app.js", "styles.css", "desk.css",
+const PAGE = ["./", "theme.js", "store.js", "kinds.js", "kinds/company.js", "kinds/readiness.js", "kinds/products.js", "kinds/delivery.js", "ui.js", "desk.js", "sheet.js", "areas/company.js", "areas/readiness.js", "areas/products.js", "areas/delivery.js", "areas/settings.js", "app.js", "styles.css", "desk.css",
   "assets/mark.svg", "assets/fonts/anton.woff2", "assets/fonts/manrope.woff2"];
 
 self.addEventListener("install", (event) => {

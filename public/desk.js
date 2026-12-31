@@ -7,6 +7,7 @@
   const { $, esc, plural, options, listed, dateText, whenText, sizeText, commentHtml } = window.UI;
   /* areas/ adds to `more`, by kind:
        top(data), sections(data), side(data)   more to show on its page
+       buttons(data), partTools(data)          more buttons on its page, or next to its list on the page of what it belongs to
        tools(route)                            more buttons above its list
        above(route)                            more between its heading and its filters */
   /* and to `overview` a function each, for what belongs on the first page of the tracker. */
@@ -16,6 +17,7 @@
   /* ---- Addresses: #/sales/companies/12, or #/sales/companies?status=client ---- */
   /* A page of an area shows a kind of record, or has a `view` of its own. `can` says who sees that one. */
   D.area = (key, group, pages, name = K.label(K.AREAS, key)) => D.areas.set(key, { key, group, name, pages });
+  const GROUPS = ["Company", "Growth", "Delivery", "Money", "Admin"];
   const pagesOf = (area) => area.pages.filter((p) => (p.can ? p.can(app.me) : p.kind ? K.canOpen(app.me, p.kind) : K.level(app.me, area.key) >= 1));
   const areaOf = (kind) => K.KINDS[kind].area;
   const hrefOf = (kind, id, query) => `#/${areaOf(kind)}/${kind}${id ? `/${id}` : ""}${query ? `?${query}` : ""}`;
@@ -303,11 +305,16 @@
       const texts = (k.tabs ?? []).flatMap(([, list]) => list).filter((name) => !k.facts?.includes(name)).map((name) => k.fields[name]).filter((f) => !K.isEmpty(row[f.name]) && !f.hide);
       const prose = texts.filter((f) => ["long", "lines", "custom"].includes(f.type));
       const small = texts.filter((f) => !prose.includes(f) && row[f.name] !== false);
-      const main = `${more.top?.(data) ?? ""}
+      /* With `tabbed`, what belongs to it is behind tabs, with room for the tables. */
+      const parts = (k.parts ?? []).filter(([part]) => data.parts[part] && !k.partsElsewhere?.includes(part));
+      const open = k.tabbed && parts.find(([part]) => part === route.query.get("part"));
+      const tab = (part, name, total) => `<a href="${hrefOf(k.key, id, part && `part=${part}`)}"${part === (open ? open[0] : "") ? ' aria-current="page"' : ""}>${esc(name)}${total ? ` <small>${total}</small>` : ""}</a>`;
+      const tabs = k.tabbed && parts.length ? `<nav class="sub" data-scroll="parts" aria-label="Parts of this ${esc(k.one)}">${tab("", "About")}${parts.map(([part]) => tab(part, title(K.KINDS[part].many), data.parts[part].total)).join("")}</nav>` : "";
+      const main = `${more.top?.(data) ?? ""}${data.gate ? gateHtml(data.gate) : ""}
         ${prose.map((f) => `<section class="words"><h2>${esc(f.label)}</h2>${f.type === "lines" ? `<ul>${row[f.name].map((line) => `<li>${linked(line)}</li>`).join("")}</ul>` : f.show ? f.show(row[f.name], row, names) : `<p>${linked(row[f.name])}</p>`}</section>`).join("")}
         ${small.length ? `<dl class="small-facts">${small.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${show(f, row[f.name], names, k, row)}</dd></div>`).join("")}</dl>` : ""}
         ${more.sections?.(data) ?? ""}
-        ${(k.parts ?? []).filter(([part]) => data.parts[part] && !k.partsElsewhere?.includes(part)).map(([part, by]) => partHtml(part, by, data)).join("")}
+        ${k.tabbed ? "" : parts.map(([part, by]) => partHtml(part, by, data)).join("")}
         ${k.tasks ? tasksHtml(k, row) : ""}`;
       return `<nav class="crumbs" aria-label="Where this is"><a href="${hrefOf(k.key)}">${esc(D.areas.get(k.area)?.pages.find((p) => p.kind === k.key)?.name ?? title(k.many))}</a>
           ${parent ? show(parent, row[parent.name], names) : ""}</nav>
@@ -317,17 +324,20 @@
             ${row.can.actions.filter((name) => !k.actions[name].hide).map((name) => `<button type="button" class="btn ${k.actions[name].main ? "sheet" : "outline"}" data-act="step" data-kind="${k.key}" data-id="${row.id}" data-step="${name}">${esc(k.actions[name].label)}</button>`).join("")}
             ${more.buttons?.(data) ?? ""}</div></header>
           ${row.can.actions.length || !K.waitsIn(k.key).includes(row.status) ? "" : `<p class="alert soft">This waits for approval by someone who can approve in ${esc(k.area === "pay" ? "profit sharing" : D.areas.get(k.area).name.toLowerCase())}.</p>`}
-          <div class="record-body"><div>${main}</div>
-          <aside>${more.side?.(data) ?? ""}${filesHtml(k, data)}${remarksHtml(k, data)}${historyHtml(k, data)}</aside></div></article>`;
+          ${tabs}${open ? `<div class="one-column">${partHtml(open[0], open[1], data)}</div>` : `<div class="record-body"><div>${main}</div>
+          <aside>${more.side?.(data) ?? ""}${filesHtml(k, data)}${remarksHtml(k, data)}${historyHtml(k, data)}</aside></div>`}</article>`;
     });
   }
+  /* What has to be there before it can go on: { name, checks: [[words, whether it is there]] } */
+  const gateHtml = ({ name, checks }) => `<section class="gate"><h2>${esc(name)} <small>${checks.filter(([, ok]) => ok).length} of ${checks.length}</small></h2>
+    <ul>${checks.map(([words, ok]) => `<li class="${ok ? "ok" : ""}">${esc(words)}<span class="sr-only">, ${ok ? "done" : "not yet"}</span></li>`).join("")}</ul></section>`;
   function partHtml(part, by, data) {
     const k = K.KINDS[part];
     const found = data.parts[part];
     const preset = JSON.stringify({ [by]: data.row.id });
     const name = K.KINDS[data.kind].title;
     return `<section class="part"><div class="head"><h2>${esc(title(k.many))} ${found.total ? `<small>${found.total}</small>` : ""}</h2>
-      ${found.can.add ? `<button type="button" class="btn quiet" data-act="new-record" data-kind="${part}" data-preset="${esc(preset)}" data-names="${esc(JSON.stringify({ [data.kind]: { [data.row.id]: data.row[name] } }))}">Add ${article(k.one)}</button>` : ""}</div>
+      <div class="actions">${D.more[part]?.partTools?.(data) ?? ""}${found.can.add ? `<button type="button" class="btn quiet" data-act="new-record" data-kind="${part}" data-preset="${esc(preset)}" data-names="${esc(JSON.stringify({ [data.kind]: { [data.row.id]: data.row[name] } }))}">Add ${article(k.one)}</button>` : ""}</div></div>
       ${found.rows.length ? tableHtml(k, found, { columns: k.partColumns ?? k.columns, without: by }) : `<p class="blank thin">${esc(k.partEmpty ?? `No ${k.many} yet.`)}</p>`}</section>`;
   }
   /* What has to be done about it is a task on a project's board, so that people have one list of their work. */
@@ -507,11 +517,11 @@
     start: (own) => (app = D.app = own),
     /* The groups in the menu, with a link for each area that has something for this person */
     menu: () => {
-      const groups = new Map();
-      for (const area of D.areas.values()) if (pagesOf(area).length) groups.set(area.group, [...(groups.get(area.group) ?? []), area]);
-      return groups;
+      const groups = new Map(GROUPS.map((name) => [name, []]));
+      for (const area of D.areas.values()) if (pagesOf(area).length) groups.get(area.group).push(area);
+      return new Map([...groups].filter(([, areas]) => areas.length));
     },
-    routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
+    routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, gateHtml, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
     setting, bring, rowInSight, onInput, onChange, onSubmit, drawn, isLate, linked, rowName, fieldOf,
   });
 })();

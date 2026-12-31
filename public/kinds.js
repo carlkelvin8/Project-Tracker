@@ -9,8 +9,9 @@
      columns   what its list shows; `filters`, `sort`, and `search` go with that
      actions   steps from one status to the next. A field with `flow` changes only through these
      sealed    statuses in which it cannot be changed any more
+     waits     statuses in which it waits for someone who can approve
      final     statuses that mean it is over
-     parts     other kinds that belong to it, as [kind, field that points here]
+     parts     other kinds that belong to it, as [kind, field that points here, sort]. With `tabbed`, each has a tab on its page
    A field with `tell` lets the person in it know. `remind` has how many days before its date to do so, like [7, 0]. */
 (function (root) {
   "use strict";
@@ -166,6 +167,9 @@
     }
     return CHECKS[f.type](f, value);
   }
+  /* Every column that has the id of a project, or of a record of that kind */
+  const pointers = (to) => Object.values(KINDS).flatMap((k) => Object.values(k.fields).filter((f) => (to === "project" ? f.type === "project" : f.type === "ref" && f.to === to))
+    .map((f) => ({ kind: k.key, column: f.name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) })));
   const newRow = (kind) => Object.fromEntries(Object.entries(KINDS[kind].fields).map(([name, f]) => [name, startOf(f)]));
 
   /* ---- Who may do what with a record. The database has the same rules, in migrations/. ---- */
@@ -190,18 +194,20 @@
   }
   const actionsFor = (me, key, row) => Object.keys(KINDS[key].actions ?? {}).filter((name) => canAct(me, key, row, name));
   /* The statuses in which a record waits for someone who can approve */
-  const waitsIn = (key) => [...new Set(Object.values(KINDS[key].actions ?? {}).filter((a) => a.level === 3 && a.step).flatMap((a) => a.from))];
+  const waitsIn = (key) => KINDS[key].waits ?? [];
 
   /* Admins, and whoever can approve in the area it is about */
   const canSet = (me, key) => me.role === "admin" || level(me, SETTINGS[key].area) >= 3;
 
   const api = {
     AREAS, LEVELS, KINDS, SETTINGS, ZONE, add, fields: { text, long, person, people, project, date, moment, money, number, percent, flag, link, email, phone, lines, choice, many, ref },
-    Wrong, clean, newRow, isEmpty, peso, parseMoney, dayOf, today, level, isOwn, canOpen, canAdd, canChange, canRemove, canAct, actionsFor, waitsIn, canSet, label: S.label,
+    Wrong, clean, newRow, pointers, isEmpty, peso, parseMoney, dayOf, today, level, isOwn, canOpen, canAdd, canChange, canRemove, canAct, actionsFor, waitsIn, canSet, label: S.label,
   };
   if (typeof module === "object" && module.exports) {
     module.exports = api;
     require("./kinds/company.js");
     require("./kinds/readiness.js");
+    require("./kinds/products.js");
+    require("./kinds/delivery.js");
   } else root.Kinds = api;
 })(this);

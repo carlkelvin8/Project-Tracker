@@ -733,7 +733,8 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     await run(`delete from log where task_id in ${old}`, before);
     await run(`delete from files where task_id in ${old}`, before);
     await run("delete from tasks where deleted_at < ?", before);
-    await run("delete from projects where deleted_at < ? and id not in (select project_id from tasks)", before);
+    const kept = K.pointers("project").map(({ kind, column }) => ` and not exists (select 1 from ${kind} x where x.${column} = projects.id)`).join("");
+    await run(`delete from projects where deleted_at < ? and id not in (select project_id from tasks)${kept}`, before);
     await run("delete from sessions where expires < ?", now());
     await run("delete from misses where at < ?", daysFromNow(-1));
     await run("delete from notices where at < ?", daysFromNow(-KEEP_NOTICES_DAYS));
