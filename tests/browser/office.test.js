@@ -52,8 +52,9 @@ browserTest("a memo is written, approved, read, and a meeting ends in minutes an
   await fe.click('#step-dialog [type="submit"]');
   await until(() => fe.locator('.meets li:first-child [data-answer="no"][aria-pressed="true"]').count(), 1);
 
-  /* It took place. Fe notes who came, writes the minutes, and shares them. */
-  await look("update meetings set start_at = now() - interval '3 hours' where id = 1");
+  /* It took place. Fe notes who came, writes the minutes, and shares them. Earlier today in Manila, so that this year's
+     attendance has it on the first night of January too. */
+  await look("update meetings set start_at = greatest(now() - interval '3 hours', date_trunc('day', now() at time zone 'Asia/Manila') at time zone 'Asia/Manila') where id = 1");
   await fe.evaluate(() => (location.hash = "#/office/meetings/1"));
   await fe.reload();
   await fe.click('[data-act="all-came"]');
