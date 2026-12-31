@@ -53,6 +53,10 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   says what happens when something goes wrong. An active one keeps those. Each plan has its deliverables (accepted by
   name), risks, documents, contract, maintenance and what to check before going live. Health shows which projects are late
   or at risk, and why, and whoever manages one is told weekly
+- **Quality**: a release goes to production one step at a time: tested, signed off by QA, approved by someone else (the CEO
+  or the CTO for a critical one), then deployed, with its way back written down. Test cases, test runs marked case by case
+  or imported from a JUnit report, bugs by severity that anyone can report, and the history of what went out. A build can
+  send its own results, see [Test results from a build](#test-results-from-a-build)
 - **Sales**: businesses and contacts by market, a pipeline from the first prospect to onboarding, who has to be followed up
   with on which day, and everything that was said. A won deal starts its project with the onboarding tasks. Prospects can
   come from a spreadsheet, and results are shown by day, week, month, quarter or year
@@ -188,6 +192,25 @@ a contact is deleted or a backup restored.
 **What it does not do.** It does not count who opened an email: that takes hidden pictures which tell on people, and the numbers are wrong
 anyway. It does not send to anyone when it is not known where their details come from. Whether you may write to someone who did not
 ask for it differs by country; the page warns about some that only allow it with consent, but looking up the rules is up to you.
+
+## Test results from a build
+
+A build can send the results of its tests by itself, so QA sees them with the release.
+
+1. Under **Quality**, **CI keys**, someone who can approve in Quality, or an admin, makes a key for one project or product.
+   It is shown once. Keep it as a secret of the build, never in the code. It can only add test runs, and can be revoked.
+2. After the tests, send a JUnit XML report, or just the numbers:
+
+```
+curl -sS -X POST https://your-tracker.example.com/api/ci/results \
+  -H "Authorization: Bearer $TRACKER_KEY" -H "Content-Type: application/json" \
+  --data "$(jq -n --rawfile junit report.xml --arg version "1.2.0" '{junit: $junit, version: $version, type: "regression"}')"
+```
+
+or `{"version": "1.2.0", "type": "e2e", "passed": 120, "failed": 0, "skipped": 2}`. `type` is `function`, `regression`,
+`e2e`, `acceptance`, `security` or `speed`; `title`, `environment` and `link` (to the build) can be added. A report can be up
+to 4 MB. The run goes with the release of the same version, unless that one was signed off already. Keys are not in backups:
+after restoring one, make them again.
 
 ## Backups
 

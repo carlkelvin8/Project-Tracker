@@ -46,7 +46,7 @@ test("a product is launched only when its first version, launch list, price and 
   await step(cto, "products", id, "approve");
   await step(cto, "products", id, "build");
   const launch = () => cto("POST", `/api/records/products/${id}/do/launch`, {});
-  assert.match((await launch()).data.error, /first version is done \(0 of 0\), the launch list is done \(0 of 0\), an approved price, and someone qualified confirmed/);
+  assert.match((await launch()).data.error, /first version is done \(0 of 0\), the launch list is done \(0 of 0\), an approved price, a release of it that passed QA is in production, and someone qualified confirmed/);
 
   const feature = await put(cto, "features", { title: "Sell", productId: id, first: true, weight: "must" });
   await put(cto, "features", { title: "Discounts", productId: id, weight: "later" });
@@ -61,6 +61,15 @@ test("a product is launched only when its first version, launch list, price and 
   for (const item of (await list(cto, "launches")).rows) await put(cto, "launches", { version: 1, status: item.title === "Support is ready" ? "skipped" : "done" }, item.id);
   await step(admin, "offers", offer, "ask");
   await step(cto, "offers", offer, "approve");
+  /* Its release is signed off by QA and approved by someone else, then deployed. */
+  assert.match((await launch()).data.error, /First: a release of it that passed QA is in production and someone qualified/);
+  const qa = await join("Hana", "qa");
+  const release = await put(cto, "releases", { productId: id, build: "1.0", notes: ["Selling"], rollback: "Turn it off" });
+  await step(cto, "releases", release, "test");
+  await put(cto, "runs", { title: "All of it", releaseId: release, passed: 4 });
+  await step(qa, "releases", release, "sign");
+  await step(admin, "releases", release, "approve");
+  await step(cto, "releases", release, "deploy");
   assert.match((await launch()).data.error, /First: someone qualified confirmed that it follows its rules\.$/);
   const { row } = await show(cto, "products", id);
   await put(cto, "products", { version: row.version, rulesMet: true, rulesBy: "The accountant, 5 Jan" }, id);

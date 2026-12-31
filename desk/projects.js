@@ -145,7 +145,8 @@ module.exports = (t) => {
         const gate = !project ? undefined
           : ["planning", "hold"].includes(project.phase) ? { name: "Before it can be active", checks: K.PLAN_NEEDS.map(([, words]) => [words, !missing.includes(words)]) }
           : project.phase === "active" && missing.length ? { name: "What an active project has to have", checks: K.PLAN_NEEDS.map(([, words]) => [words, !missing.includes(words)]) }
-          : { name: "Ready to go live", checks: K.GO_LIVE.map(([key, words]) => [words, row.checks.includes(key)]) };
+          : { name: "Ready to go live", checks: [...K.GO_LIVE.map(([key, words]) => [words, row.checks.includes(key)]),
+            ["A release that passed QA is approved or in production", Boolean(await get("select 1 as here from releases where project_id = ? and status in ('approved', 'deployed') and deleted_at is null limit 1", row.projectId))]] };
         return { project, milestones, gate };
       },
     },

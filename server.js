@@ -151,6 +151,13 @@ function createApp({ db, setupCode, hosted = false, mail = require("./mail.js") 
       res.writeHead(302, { Location: `/stop.html?${stop[2]}`, "Cache-Control": "no-store" });
       return res.end();
     }
+    /* Test results from a build machine, with a key that can only add them. See desk/quality.js. */
+    if (route === "POST /api/ci/results") {
+      const key = /^Bearer (izc_[\w-]{20,100})$/.exec(req.headers.authorization ?? "")?.[1];
+      if (!key) throw new Refused(401, "Send the key as: Authorization: Bearer izc_...");
+      const given = parse(await body(req));
+      return send(res, 200, await db.write((t) => t.takeResults(key, given)));
+    }
     if (stop) {
       await body(req);
       const address = await db.write((t) => t.stopEmails(stop[2]));

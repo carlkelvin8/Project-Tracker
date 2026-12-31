@@ -37,6 +37,7 @@ module.exports = (t) => {
       [`Everything in the first version is done (${firstDone} of ${first})`, first > 0 && first === firstDone],
       [`The launch list is done (${list.done} of ${list.n})`, list.n > 0 && list.done === list.n],
       ["An approved price", Boolean(price)],
+      ["A release of it that passed QA is in production", Boolean(await get("select 1 as here from releases where product_id = ? and status = 'deployed' and deleted_at is null limit 1", product.id))],
       ...(product.rules ? [["Someone qualified confirmed that it follows its rules", product.rulesMet && Boolean(product.rulesBy)]] : []),
     ];
   }

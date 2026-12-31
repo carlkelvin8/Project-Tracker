@@ -17,6 +17,7 @@
     emails: ["Emails sent", "number", "email", "flow"], replies: ["Replies to emails", "number", "email", "flow"],
     tasks: ["Tasks finished", "number", "delivery", "flow"], onTime: ["Tasks finished on time", "percent", "delivery", "level"],
     milestones: ["Product milestones reached", "number", "products", "flow"], delivered: ["Deliverables clients accepted", "number", "delivery", "flow"],
+    releases: ["Releases to production", "number", "quality", "flow"],
   };
   const CATEGORIES = [["revenue", "Revenue"], ["clients", "Getting clients"], ["marketing", "Marketing"], ["product", "Products"], ["retention", "Keeping clients"], ["efficiency", "How we work"]];
   K.GOAL_UNITS = [["number", "A number"], ["money", "Pesos"], ["percent", "Percent"]];

@@ -593,6 +593,21 @@ section > h2 + .rows, section > h2 + .sheet-box { margin-top: 12px; }
 .points a:hover { text-decoration: underline; }
 .points span:not(.chip) { color: var(--muted); font-size: 14px; }
 
+/* ---- Quality: the test cases of a run, marked one by one, and how to send results ---- */
+.cases { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.cases li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 56px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.cases li > div:first-child { flex: 1; min-width: 200px; overflow-wrap: anywhere; }
+.cases a { color: inherit; font-weight: 700; text-decoration: none; }
+.cases a:hover { text-decoration: underline; }
+.cases small { display: block; color: var(--muted); font-size: 14px; white-space: pre-line; }
+.marks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.marks button { min-height: 44px; padding: 0 12px; border-radius: 99px; background: var(--plain-back); color: var(--muted); font-size: 14px; font-weight: 700; }
+.marks button[data-r="pass"][aria-pressed="true"] { background: var(--good-back); color: var(--good); }
+.marks button[data-r="fail"][aria-pressed="true"] { background: var(--bad-back); color: var(--bad); }
+.marks button[data-r="skip"][aria-pressed="true"] { background: var(--warn-back); color: var(--warn); }
+.marks button.link { background: none; color: var(--accent); }
+.how { overflow: auto; margin: 10px 0; padding: 14px 16px; border-radius: 12px; background: var(--sheet); color: #fff; font-size: 14px; line-height: 1.6; }
+
 @media (max-width: 1120px) {
   .record-body { grid-template-columns: minmax(0, 1fr); }
   .boxes { grid-template-columns: repeat(2, minmax(0, 1fr)); }

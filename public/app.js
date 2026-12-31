@@ -200,8 +200,8 @@
     if (n.kind === "due") return ["Reminder: ", ""];
     if (n.kind === "soon") return ["", " starts in a few minutes"];
     if (n.kind === "news") return ["New: ", ""];
-    const by = { assigned: "gave you", mention: "mentioned you in", comment: "commented on", decided: "decided on", invited: "invited you to", moved: "moved" }[n.kind];
-    return by && n.by ? [`${n.by} ${by} `, ""] : ["", { waiting: " waits for your approval", assigned: " is yours", invited: ": you are in it", moved: " was moved" }[n.kind] ?? ""];
+    const by = { assigned: "gave you", mention: "mentioned you in", comment: "commented on", decided: "decided on", invited: "invited you to", moved: "moved", reported: "reported" }[n.kind];
+    return by && n.by ? [`${n.by} ${by} `, ""] : ["", { waiting: " waits for your approval", assigned: " is yours", invited: ": you are in it", moved: " was moved", reported: " was reported" }[n.kind] ?? ""];
   }
   const noticeText = (n) => noticeWords(n).join(`"${noticeName(n)}"`);
   /* Says so where people are working, unless something they may want to undo is showing. */
@@ -1222,13 +1222,16 @@
     const form = event.target;
     const person = Object.fromEntries(new FormData(form));
     const res = await sending(form, () => api("POST", "/api/people", person));
-    if (settle(form, res)) showSecret(person.name, res.password);
+    if (settle(form, res)) showPassword(person.name, res.password);
   });
-  function showSecret(name, password) {
-    $("#secret-heading").textContent = `Temporary password for ${name}`;
-    $("#secret").textContent = password;
+  /* Something that is shown only once, to copy */
+  function showSecret(heading, secret, words) {
+    $("#secret-heading").textContent = heading;
+    $("#secret").textContent = secret;
+    $("#secret-words").textContent = words;
     $("#secret-dialog").showModal();
   }
+  const showPassword = (name, password) => showSecret(`Temporary password for ${name}`, password, "Send it to them privately. It is shown only now, and they choose their own when they sign in.");
   async function changePerson(id, change, message) {
     const res = await api("PATCH", `/api/people/${id}`, change);
     await inTurn(load);
@@ -1395,7 +1398,7 @@
     "reset-person": async (el) => {
       const { id, name } = personOf(el);
       const res = await changePerson(id, { reset: true });
-      if (res.ok) showSecret(name, res.password);
+      if (res.ok) showPassword(name, res.password);
     },
     "person-off": (el) => {
       const { id, name } = personOf(el);
@@ -1549,7 +1552,7 @@
     main.focus({ preventScroll: true });
   });
   D.start({
-    api, toast, render, sending, sendFile, taskRow, isAdmin,
+    api, toast, render, sending, sendFile, taskRow, isAdmin, showSecret,
     reload: () => inTurn(load), look, take, isGated: () => Boolean(gate), openTask: (task) => openForm("task", task),
     get state() { return state; },
     get me() { return me; },

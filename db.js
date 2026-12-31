@@ -738,7 +738,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     await quietly();
     /* A backup from before there were positions leaves those that are here. */
     const stays = STAYS.filter((table) => !tables[table]);
-    for (const table of ["sessions", "misses", "uploads", "notices", "reminders", "timers", "holds", ...RECORDS, ...STAYS.filter((table) => !stays.includes(table)).reverse(),
+    for (const table of ["sessions", "misses", "uploads", "notices", "reminders", "timers", "holds", "ci_keys", ...RECORDS, ...STAYS.filter((table) => !stays.includes(table)).reverse(),
       "files", "log", "times", "tasks", "projects", "users"]) await run(`delete from ${table}`);
     for (const table of KEPT) if (!stays.includes(table)) await insertAll(table, tables[table] ?? []);
     if (!tables.departments) await run("update positions set department_id = null");
