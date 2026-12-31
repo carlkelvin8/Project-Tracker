@@ -1,4 +1,4 @@
-const { browserTest, until, assert } = require("./help.js");
+const { browserTest, until, faint, assert } = require("./help.js");
 
 const theme = (p) => p.evaluate(() => document.documentElement.dataset.theme);
 const pick = (p, name) => p.click(`.theme label:has-text("${name}")`);
@@ -46,44 +46,6 @@ browserTest("light or dark: as the device is, or as picked", async ({ p, page, u
   await phone.waitForSelector("#gate-form");
   assert.equal(await theme(phone), "dark", "before signing in too");
 });
-
-/* Words that are too close in color to what is behind them: 4.5 to 1, or 3 to 1 when they are large */
-function faint() {
-  const parse = (color) => {
-    const [r, g, b, a = 1] = color.match(/[\d.]+/g).map(Number);
-    return [r, g, b, a];
-  };
-  const over = ([r, g, b, a], back) => [r, g, b].map((v, i) => v * a + back[i] * (1 - a));
-  const light = (rgb) => rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-  const behind = (el) => {
-    const layers = [];
-    for (let at = el; at; at = at.parentElement) {
-      const color = parse(getComputedStyle(at).backgroundColor);
-      layers.push(color);
-      if (color[3] === 1) break;
-    }
-    return layers.reverse().reduce((back, layer) => over(layer, back), [255, 255, 255]);
-  };
-  const within = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
-  const found = [];
-  const look = (el, style, words) => {
-    const back = behind(el);
-    const [a, b] = [light(over(parse(style.color), back)), light(back)].sort((x, y) => y - x);
-    const ratio = (a + 0.05) / (b + 0.05);
-    const size = parseFloat(style.fontSize);
-    const large = size >= 24 || (size >= 18.66 && style.fontWeight >= 700);
-    if (ratio < (large ? 3 : 4.5)) found.push(`${ratio.toFixed(2)} ${el.tagName}.${el.className} "${words.trim().slice(0, 30)}"`);
-  };
-  let seen = 0;
-  for (const el of within.querySelectorAll("*")) {
-    if (!el.checkVisibility() || el.closest(".sr-only, .skip, option") || el.matches("[type=radio], [type=checkbox]")) continue;
-    const words = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("").trim() || el.value;
-    if (words && typeof words === "string") { look(el, getComputedStyle(el), words); seen++; }
-    if (el.placeholder) look(el, getComputedStyle(el, "::placeholder"), el.placeholder);
-  }
-  return { seen, found };
-}
 
 for (const colorScheme of ["light", "dark"]) {
   browserTest(`everything can be read in the ${colorScheme} theme`, async ({ p, setup, join }) => {
@@ -134,6 +96,10 @@ for (const colorScheme of ["light", "dark"]) {
     await p.click("[data-act=edit-project]");
     await check("project form");
     await p.click("#project-form [data-act=close]");
+    await p.evaluate(() => (location.hash = "#/people"));
+    await p.click("[data-act=positions]");
+    await check("positions form");
+    await p.click("#positions-form [data-act=close]");
     await p.click("[data-act=password]");
     await check("password form");
     assert.deepEqual(bad, []);

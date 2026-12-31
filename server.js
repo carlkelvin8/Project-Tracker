@@ -15,7 +15,8 @@ const TYPES = {
   ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2",
   ".png": "image/png", ".webmanifest": "application/manifest+json; charset=utf-8",
 };
-const PUBLIC = /^\/(index\.html|(app|store|kinds|theme|sw)\.js|styles\.css|manifest\.webmanifest|assets\/(fonts\/|izi\/)?[\w-]+\.(svg|png|webp|woff2))$/;
+/* What the page is made of. Vercel sends the same files, and nothing else from this repository. */
+const PUBLIC = /^\/((areas\/)?[a-z]+\.(html|js|css|webmanifest)|assets\/(fonts\/|izi\/)?[\w-]+\.(svg|png|webp|woff2))$/;
 const MB = 1024 * 1024;
 const LIMIT = 4 * MB; /* Vercel takes at most 4.5 MB in one request. Larger files come in parts. */
 /* Pictures open in the browser. Everything else downloads, so an uploaded web page can never run here. */

@@ -32,7 +32,7 @@ browserTest("installable, opens without the server, and notifies outside the pag
   await until(shown, 'Ben mentioned you in "Launch": @Ana two');
 
   /* What is kept on the device: the page, and nothing from the projects */
-  const kept = await worker.evaluate(async () => (await (await caches.open("page-1")).keys()).map((r) => new URL(r.url).pathname));
+  const kept = await worker.evaluate(async () => (await (await caches.open((await caches.keys())[0])).keys()).map((r) => new URL(r.url).pathname));
   assert(kept.includes("/app.js"));
   assert(!kept.some((path) => path.startsWith("/api")));
   await p.context().setOffline(true);

@@ -240,6 +240,7 @@ main > section + section { margin-top: 40px; }
 
 /* ---- People ---- */
 .people li { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px 150px; align-items: center; gap: 4px 16px; padding: 12px 20px; }
+.everyone li { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 124px 128px 126px; }
 .people li + li { border-top: 1px solid var(--line); }
 .people li > div { min-width: 0; overflow-wrap: anywhere; }
 .people p { color: var(--muted); font-size: 15px; }
@@ -332,9 +333,6 @@ textarea { resize: vertical; }
 .inbox .new { background: var(--wash); }
 .inbox .new button::before { content: ""; position: absolute; top: 21px; left: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 .at, #log .at { color: var(--accent); }
-#mentions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-#mentions li { display: grid; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 99px; background: var(--wash); color: var(--on-wash); font-size: 15px; font-weight: 700; cursor: pointer; }
-#mentions [aria-selected="true"] { background: var(--fill); color: #fff; }
 
 /* ---- Who has what ---- */
 .load li + li { border-top: 1px solid var(--line); }
@@ -615,7 +613,7 @@ dialog::backdrop { background: var(--backdrop); }
   .gated .first img { width: 110px; }
   .form-error { padding: 14px 20px 0; }
   .people li { grid-template-columns: 1fr 1fr; padding: 12px 16px; }
-  .people li > div, .people li > select { grid-column: 1 / -1; }
+  .people li > div, .people li > select, .people [data-act="positions"] { grid-column: 1 / -1; }
   .load button { grid-template-columns: 1fr auto; }
   .load .bar { display: none; }
   .time-add { grid-template-columns: 1fr 1fr auto; }

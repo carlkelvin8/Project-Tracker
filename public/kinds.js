@@ -16,7 +16,7 @@
 
   /* ---- Rights: areas, and the levels a position can have in each ---- */
   const AREAS = [
-    ["company", "Company", "Announcements, meetings, documents, departments and responsibilities"],
+    ["company", "Team", "Announcements, meetings, documents, departments and responsibilities"],
     ["readiness", "Readiness", "The checklist for starting operations"],
     ["goals", "Goals", "Goals for the year and each quarter"],
     ["reports", "Reports", "Everyone's daily and weekly reports. People always see their own, and heads those of their department"],

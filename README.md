@@ -21,6 +21,12 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Shared**: everyone signs in to the same projects, and sees changes within seconds. If two people edit the same task, both changes are kept; if they changed the same thing, the second is asked first
 - **Access**: a project is for everyone, or only for the people an admin picks. Admins see all of them
 - **Roles**: members can add and change projects and tasks. Admins can also delete projects, import backups and manage people
+- **Team**: departments, who holds which positions, and who answers for what, with someone who steps in for them. Each
+  person's page shows everything with their name on it
+- **Rights** by position: nothing, see, change or approve, for each area of the company. Someone with several positions can
+  do what any of them can
+- **Activity log**: every change to the company's records, sign-ins and rights: by whom, when, from what, to what
+- **Search** in everything you may see, with Ctrl K, or Command K on a Mac
 - **Light and dark**: follows the device, or pick one at the bottom of the menu. Printing is always light
 - **Installable** on phones and computers, with its own icon. Notifications can also show outside the page while the
   tracker is open
@@ -96,6 +102,20 @@ that schema, and its tables let nobody in but their owner. Deleted projects and 
 importing one adds what is missing and replaces nothing. A project that was limited to some people comes in for admins only,
 until one of them picks the people again.
 
+## Who may do what
+
+Being an admin is about the tracker: people, rights, backups. **Positions** are about the company, such as CEO, CFO or
+developer. Admins give them under **People**, as many as someone needs. What each position can do in each area is a table
+under **Team**, **Rights**, which admins can change, and where they can add positions.
+
+- **See**, **Change** and **Approve** each include the one before. Admins see and change everything, but approving always takes
+  a position, for them too. Where something needs a second person, nobody can approve their own.
+- **The database checks it as well.** Every request runs as a role that cannot do anything by itself, with row-level
+  security that looks up the rights of the person who asks. A mistake in the code of the page or the API does not open what
+  someone may not see.
+- **The activity log is written by the database**, not by the code that makes the change, and nobody can change or remove a
+  line, admins included.
+
 ## Backups
 
 The tracker makes a backup every day and keeps the newest of each of the last 7 days, 4 weeks and 6 months. Admins see them
@@ -105,8 +125,8 @@ admins see it on the overview. A removed file stays in the database until no bac
 **Keep some elsewhere.** They are in the same database, so they undo mistakes, but do not help when the database itself is
 lost. Download one now and then. Downloads hold everything, accounts included, so keep them where only you can open them.
 
-**Restoring in the app** brings back projects, tasks, comments, files and time. Accounts stay as they are now. The current
-state is backed up first.
+**Restoring in the app** brings back projects, tasks, comments, files, time and the company's records. Accounts, positions,
+rights and the activity log stay as they are now. The current state is backed up first.
 
 **If the database is gone**, make a new one, put its address in `.env` and run:
 
@@ -134,7 +154,9 @@ do this, so keep it safe.
 | File | What it holds |
 | --- | --- |
 | `server.js` | The API, and the page when it runs on a computer |
-| `db.js` | Accounts and data: everything that reads or changes them |
+| `db.js` | Accounts, projects and tasks: everything that reads or changes them |
+| `desk/` | The company's records. `records.js` lists, checks, saves and logs any kind of them; each other file is one area |
+| `refused.js` | How the server says no, in words for people |
 | `migrations/` | The tables. Each file runs once on a database, in order. To change the tables, add a file |
 | `api/index.js`, `vercel.json` | What Vercel runs, and how |
 | `postgres.js`, `supabase-ca.js` | The connection to the database |
@@ -142,10 +164,18 @@ do this, so keep it safe.
 | `start.js`, `commands.js` | Checks the Node version, reads `.env`, runs the command |
 | `public/` | The page. Only this folder is ever sent to a browser |
 | `public/store.js` | Rules about projects and tasks, used by the page and the server |
-| `public/app.js` | Views, forms, drag and drop |
+| `public/kinds.js` | What each kind of record holds, who may see it, and the steps it goes through. Used by the page and the server |
+| `public/app.js` | Projects and tasks: views, forms, drag and drop |
+| `public/ui.js` | Small things that every part of the page uses |
+| `public/desk.js`, `public/sheet.js` | Lists, boards, pages and forms for any kind of record |
+| `public/areas/` | What is special about an area: its pages, and what is not a plain list |
 | `public/theme.js` | Light or dark, set before the page is drawn |
 | `public/sw.js`, `public/manifest.webmanifest` | Installing, and notifications outside the page |
-| `public/styles.css` | The theme; its colors are at the top |
+| `public/styles.css`, `public/desk.css` | The theme; its colors are at the top of the first |
+
+To add a kind of record, describe it in `public/kinds.js`, add its table in a new file in `migrations/` (one `create table` and
+one `select protect(…)`, which sets up its rights, log and history), and name it in a file in `desk/`. Its list, page, form,
+search, backup and rights then work, and the tests that go over all kinds cover it.
 
 Run the tests with `npm test`. They bring their own Postgres; to use a real one, set `TEST_DATABASE_URL`. The browser tests, which click through the real page, need a browser once:
 

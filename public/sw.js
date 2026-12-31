@@ -1,8 +1,9 @@
 /* Runs beside the page. It lets the tracker be installed, opens it when the server is out of reach, and shows
    notifications outside the page. Projects and tasks are never kept here: nothing under /api/ goes through it. */
 "use strict";
-const CACHE = "page-1";
-const PAGE = ["./", "theme.js", "app.js", "store.js", "styles.css", "assets/mark.svg", "assets/fonts/anton.woff2", "assets/fonts/manrope.woff2"];
+const CACHE = "page-2";
+const PAGE = ["./", "theme.js", "store.js", "kinds.js", "ui.js", "desk.js", "sheet.js", "areas/company.js", "app.js", "styles.css", "desk.css",
+  "assets/mark.svg", "assets/fonts/anton.woff2", "assets/fonts/manrope.woff2"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PAGE)).then(() => self.skipWaiting()));

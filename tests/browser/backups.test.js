@@ -1,6 +1,5 @@
 const { browserTest, until, assert } = require("./help.js");
-const fs = require("node:fs");
-const { unpack } = require("../../backups.js");
+const { readBackup } = require("../../backups.js");
 
 browserTest("backups are made, downloaded and restored", async ({ p, setup, look }) => {
   await setup();
@@ -12,7 +11,9 @@ browserTest("backups are made, downloaded and restored", async ({ p, setup, look
   await p.waitForSelector("[data-act=restore]");
   const [d] = await Promise.all([p.waitForEvent("download"), p.click(".people a")]);
   assert.match(d.suggestedFilename(), /^tracker-20.*\.backup$/);
-  assert.equal(unpack(fs.readFileSync(await d.path())).tables.projects.length, 3);
+  const { tables, pieces } = await readBackup(await d.path());
+  assert.equal(tables.projects.length, 3);
+  assert((await pieces.next()).value.audit.some((line) => line.what === "signed in" || line.what === "added"), "the activity log comes along");
   await p.click('.nav-projects a:has-text("Website")');
   await p.click("[data-act=edit-project]");
   await p.click("[data-act=delete-project]");

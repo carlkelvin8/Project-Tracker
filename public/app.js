@@ -1,12 +1,13 @@
 (function () {
   "use strict";
   const S = window.Store;
+  const D = window.Desk;
+  const { $, esc, plural, options, dateText, whenText, sizeText, commentHtml, csv, download, remember, mentions } = window.UI;
   const KEY = "izipcore-project-tracker";
-  const $ = (selector, within = document) => within.querySelector(selector);
   const main = $("#main");
 
   /* `me` is null while signed out. `rev` is the version of the data this page shows. */
-  let state = { ...S.empty(), people: [] };
+  let state = { ...S.empty(), people: [], positions: [] };
   let me = null;
   let rev = 0;
   let notices = [];
@@ -18,21 +19,9 @@
   const today = () => S.isoDate(new Date());
 
   /* ---- Helpers ---- */
-  const esc = (value) =>
-    String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  const options = (pairs, selected) =>
-    pairs.map(([k, v]) => `<option value="${esc(k)}"${k === selected ? " selected" : ""}>${esc(v)}</option>`).join("");
   const tasksOf = (id) => state.tasks.filter((t) => t.projectId === id);
   const projectOf = (id) => state.projects.find((p) => p.id === id);
 
-  function dateText(iso) {
-    const [y, m, d] = iso.split("-").map(Number);
-    const sameYear = y === new Date().getFullYear();
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, {
-      month: "short", day: "numeric", year: sameYear ? undefined : "numeric",
-    });
-  }
   function dueLabel(task) {
     if (!task.due) return "";
     const now = today();
@@ -52,6 +41,7 @@
   }
   function take(data) {
     me = data.me;
+    D.sawWork(data.work);
     if (me.mustChange) gate = "password";
     else {
       gate = "";
@@ -60,7 +50,7 @@
       const last = Math.max(0, ...notices.map((n) => n.id));
       const fresh = notices.loaded ? data.notices.filter((n) => n.id > last && !n.seen) : [];
       notices = Object.assign(data.notices, { loaded: true });
-      state = { version: 1, projects: data.projects, tasks: data.tasks, people: data.people };
+      state = { version: 1, projects: data.projects, tasks: data.tasks, people: data.people, positions: data.positions };
       timer = data.timer;
       showTimer();
       if (fresh.length) announce(fresh);
@@ -113,7 +103,7 @@
     if (res.status === 401 || (res.ok && res.rev !== rev && had === rev)) {
       if (dragged) stale = true; /* Rebuilding the board now would drop the card. */
       else await inTurn(load);
-    }
+    } else if (res.ok && D.sawWork(res.work) && !dragged && ["desk", "overview"].includes(route().view)) render(); /* It asks for the records again. */
     lookLater();
   }
   function used() {
@@ -197,29 +187,41 @@
 
   /* ---- Notifications ---- */
   const unseen = () => notices.filter((n) => !n.seen);
-  const NOTICES = { assigned: "gave you", mention: "mentioned you in", comment: "commented on" };
   const noticeTask = (n) => state.tasks.find((t) => t.id === n.taskId);
+  const noticeName = (n) => (n.about ? n.heading || D.title(window.Kinds.KINDS[n.about].one) : noticeTask(n).title);
+  /* "Ana gave you [Payroll]", or "[Payroll] waits for your approval": the words before the name, and those after it */
+  function noticeWords(n) {
+    const by = { assigned: "gave you", mention: "mentioned you in", comment: "commented on", decided: "decided on" }[n.kind];
+    return by && n.by ? [`${n.by} ${by} `, ""] : ["", { waiting: " waits for your approval", assigned: " is yours" }[n.kind] ?? ""];
+  }
+  const noticeText = (n) => noticeWords(n).join(`"${noticeName(n)}"`);
   /* Says so where people are working, unless something they may want to undo is showing. */
   function announce(fresh) {
     if (document.hidden && worker && Notification.permission === "granted") {
       for (const n of fresh.slice(0, 3)) {
-        worker.active?.postMessage({ id: n.id, title: `${n.by} ${NOTICES[n.kind]} "${noticeTask(n).title}"`, body: n.comment });
+        worker.active?.postMessage({ id: n.id, title: noticeText(n), body: n.comment });
       }
     }
     if ($("#toast").childNodes.length) return;
     const [n] = fresh;
     if (fresh.length > 1) toast(`${fresh.length} new notifications.`, () => (location.hash = "#/inbox"), "Show");
-    else toast(`${n.by} ${NOTICES[n.kind]} "${noticeTask(n).title}".`, () => openNotice(n), "Open");
+    else toast(`${noticeText(n)}.`, () => openNotice(n), "Open");
   }
   function openNotice(n) {
+    if (n.about) {
+      markSeen({ about: n.about, recordId: n.recordId });
+      location.hash = D.hrefOf(n.about, n.recordId);
+      return;
+    }
     const task = noticeTask(n);
     if (task) openForm("task", task, n.kind === "assigned" ? "notes" : "activity");
     else toast("That task is not here any more.");
   }
-  function markSeen(taskId) {
-    if (!unseen().some((n) => !taskId || n.taskId === taskId)) return;
+  /* `which` is { taskId }, or { about, recordId }, or nothing for all of them. */
+  function markSeen(which = {}) {
+    if (!unseen().some((n) => Object.entries(which).every(([key, value]) => n[key] === value))) return;
     inTurn(async () => {
-      const res = await api("POST", "/api/notices/seen", { taskId });
+      const res = await api("POST", "/api/notices/seen", which);
       if (res.ok) take(res);
     });
   }
@@ -229,21 +231,12 @@
         ${unseen().length ? '<button type="button" class="btn quiet" data-act="seen-all">Mark all as read</button>' : ""}</div></header>
       ${notices.length
         ? `<ul class="rows inbox">${notices.map((n) => `<li class="${n.seen ? "" : "new"}"><button type="button" data-act="open-notice" data-id="${n.id}">
-            <span>${n.seen ? "" : '<span class="sr-only">Unread. </span>'}${esc(n.by)} ${NOTICES[n.kind]} <b>${esc(noticeTask(n).title)}</b></span>
+            <span>${n.seen ? "" : '<span class="sr-only">Unread. </span>'}${noticeWords(n).map(esc).join(`<b>${esc(noticeName(n))}</b>`)}</span>
             <time datetime="${esc(n.at)}">${esc(whenText(n.at))}</time>
-            ${n.comment ? `<q>${commentHtml(n.comment)}</q>` : ""}</button></li>`).join("")}</ul>`
-        : '<p class="blank">Nothing yet. You will hear about it here when someone gives you a task, writes @ and your name in a comment, or comments on a task that is yours or that you commented on.</p>'}`;
+            ${n.comment ? `<q>${commentHtml(n.comment, names())}</q>` : ""}</button></li>`).join("")}</ul>`
+        : '<p class="blank">Nothing yet. You will hear about it here when someone gives you something to do, writes @ and your name in a comment, comments on what is yours, or needs your approval.</p>'}`;
   }
   const names = (project = {}) => state.people.filter((p) => p.active && S.canSee(p, project)).map((p) => p.name);
-  function commentHtml(comment) {
-    let from = 0;
-    const parts = S.mentions(comment, names()).map((m) => {
-      const html = `${esc(comment.slice(from, m.at))}<b class="at">${esc(m.text)}</b>`;
-      from = m.at + m.text.length;
-      return html;
-    });
-    return parts.join("") + esc(comment.slice(from));
-  }
 
   /* ---- Views ---- */
   const route = () => {
@@ -253,7 +246,7 @@
     if (hash.startsWith("#/timeline/")) return { view: "timeline", id: decodeURIComponent(hash.slice(11)) };
     if (hash === "#/people" && isAdmin()) return { view: "people" };
     if (hash === "#/backups" && isAdmin()) return { view: "backups" };
-    return { view: { "#/inbox": "inbox", "#/mine": "mine", "#/tasks": "tasks", "#/calendar": "calendar", "#/timeline": "timeline", "#/time": "time" }[hash] || "overview" };
+    return D.routeOf(hash) ?? { view: { "#/inbox": "inbox", "#/mine": "mine", "#/tasks": "tasks", "#/calendar": "calendar", "#/timeline": "timeline", "#/time": "time" }[hash] || "overview" };
   };
 
   function nav(current) {
@@ -262,6 +255,10 @@
         count === undefined ? "" : `<small aria-label="${count} open">${count}</small>`
       }</a>`;
     const open = (tasks) => tasks.filter((t) => t.status !== "done").length;
+    const groups = D.menu();
+    if (isAdmin()) {
+      groups.set("Admin", [...(groups.get("Admin") ?? []), { href: "#/people", name: "People", on: current.view === "people" }, { href: "#/backups", name: "Backups", on: current.view === "backups" }]);
+    }
     $("#nav").innerHTML =
       link("#/", "Overview", current.view === "overview") +
       link("#/mine", "My tasks", current.view === "mine", open(state.tasks.filter((t) => t.owner.toLowerCase() === me.name.toLowerCase()))) +
@@ -269,7 +266,8 @@
       link("#/calendar", "Calendar", current.view === "calendar") +
       link("#/timeline", "Timeline", current.view === "timeline" && !current.id) +
       link("#/time", "Time", current.view === "time") +
-      (isAdmin() ? link("#/people", "People", current.view === "people") + link("#/backups", "Backups", current.view === "backups") : "") +
+      [...groups].map(([name, areas]) => `<details class="nav-group" data-group="${esc(name)}"${folded.has(name) && !areas.some((a) => a.on ?? a === current.area) ? "" : " open"}><summary>${esc(name)}</summary>${areas
+        .map((a) => link(a.href ?? `#/${a.key}`, a.name, a.on ?? a === current.area)).join("")}</details>`).join("") +
       (state.projects.length
         ? `<select class="jump" aria-label="Go to a project">${options(
             [["", "Go to a project"], ...state.projects.map((p) => [p.id, p.name])], current.id || "")}</select>`
@@ -278,6 +276,14 @@
         .map((p) => link(`#/p/${encodeURIComponent(p.id)}`, p.name, current.id === p.id, open(tasksOf(p.id))))
         .join("")}<button type="button" data-act="new-project">Add a project</button></div>`;
   }
+
+  /* Groups of the menu that this person closed, in this browser */
+  const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
+  $("#nav").addEventListener("toggle", ({ target }) => {
+    if (target.open) folded.delete(target.dataset.group);
+    else folded.add(target.dataset.group);
+    localStorage.setItem("folded", JSON.stringify([...folded]));
+  }, true);
 
   function bar(p) {
     return `<div class="bar" role="progressbar" aria-label="Tasks done" aria-valuenow="${p.percent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.percent}%"></i></div>`;
@@ -295,7 +301,7 @@
 
   function overview() {
     if (!state.projects.length) {
-      return `<section class="hero blueprint first">
+      return `${D.waitingHtml()}<section class="hero blueprint first">
         <div><h1>Put your first project on the board</h1>
         <p>Add a project, break it into tasks, and move each one from to do to done.</p>
         <div class="actions"><button type="button" class="btn sheet" data-act="new-project">Add a project</button>
@@ -327,6 +333,7 @@
         </div>
         <dl class="block">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
       </section>
+      ${D.waitingHtml()}
       <section><div class="head"><h2>Projects</h2>
         <button type="button" class="btn primary" data-act="new-project">Add a project</button></div>
         <div class="cards">${state.projects.map(projectCard).join("")}</div></section>
@@ -404,16 +411,13 @@
         <span>${esc(name)}</span><span class="bar"><i style="width:${(minutes / most) * 100}%"></i></span><span>${S.minutesText(minutes)}</span></button></li>`).join("")}</ul></section>` : ""}`
         : '<p class="blank">No time here yet. Open a task and go to Time, to start a timer or to add time you already spent.</p>'}`;
   }
-  /* A spreadsheet runs a cell that starts with one of these as a formula, so a quote goes in front. */
-  const csvCell = (value) => `"${String(value).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
   function sheetCsv() {
     const { from, to, columns } = S.period(sheet.kind, sheet.day);
     const rows = S.timesheet(state, columns, sheetPerson()).entries.map((e) => {
       const p = projectOf(e.task.projectId);
       return [e.day, e.by, p.client, p.name, e.task.title, e.note, (e.minutes / 60).toFixed(2)];
     });
-    const csv = [["Date", "Person", "Client", "Project", "Task", "Note", "Hours"], ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
-    download(`\uFEFF${csv}\r\n`, `time-${from}-to-${to}.csv`, "text/csv"); /* The mark tells Excel that it is UTF-8. */
+    download(csv([["Date", "Person", "Client", "Project", "Task", "Note", "Hours"], ...rows]), `time-${from}-to-${to}.csv`, "text/csv");
   }
 
   const elapsed = () => Math.max(0, Math.floor((Date.now() - Date.parse(timer.started)) / 60e3));
@@ -717,12 +721,14 @@
     return `<p class="blank" role="status">${state.tasks.length ? "No tasks match. Change the search or the filters." : "No tasks yet. Add one to get started."}</p>`;
   }
 
+  const positionNames = (p) => state.positions.filter(({ key }) => p.positions.includes(key)).map(({ name }) => name).join(", ");
   function peopleView() {
     return `<header class="page-head"><h1>People</h1><div class="actions">
         <button type="button" class="btn primary" data-act="new-person">Add a person</button></div></header>
       ${state.people.filter((p) => p.active && p.role === "admin").length < 2 ? `<p class="alert soft"><b>You are the only admin.</b> Make someone you trust an admin too, so that one of you can reset the other's password.</p>` : ""}
-      <ul class="rows people">${state.people.map((p) => `<li class="${p.active ? "" : "off"}">
+      <ul class="rows people everyone">${state.people.map((p) => `<li class="${p.active ? "" : "off"}">
         <div><b>${esc(p.name)}</b><p>${esc(p.email)}</p></div>
+        <button type="button" data-act="positions" data-id="${p.id}" aria-label="Positions of ${esc(p.name)}">${esc(positionNames(p) || "Give a position")}</button>
         ${p.id === me.id ? `<p>You, ${p.role}</p>` : p.active
           ? `<select data-role="${p.id}" aria-label="Role of ${esc(p.name)}">${options([["member", "Member"], ["admin", "Admin"]], p.role)}</select>
              <button type="button" data-act="reset-person" data-id="${p.id}">Reset password</button>
@@ -734,7 +740,6 @@
   let backupInfo = null; /* Not part of the state: loaded when the page is opened */
   let backupProblem = "";
   const KINDS = { auto: "Daily", manual: "Made by an admin", "before-restore": "Made before a restore" };
-  const whenText = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   function problemNote() {
     return backupProblem
       ? `<p class="alert" role="alert"><b>Backups need a look.</b> ${esc(backupProblem)}</p>` : "";
@@ -835,11 +840,7 @@
     $("#who").textContent = `Signed in as ${me.name}`;
     $("#import").hidden = !isAdmin();
     const current = route();
-    /* Rebuilding the page drops focus, so find the same control again afterwards. */
-    const el = document.activeElement;
-    const mark = el && ["data-move", "data-id", "data-filter"].find((a) => el.hasAttribute(a));
-    const caret = mark === "data-filter" && el.type === "search" ? el.selectionStart : null;
-    const again = mark && `[${mark}="${CSS.escape(el.getAttribute(mark))}"]`;
+    const putBack = remember(main);
     nav(current);
     const count = unseen().length;
     $("#bell-count").textContent = count || "";
@@ -852,11 +853,11 @@
     const views = { project: projectView, report: reportView, inbox: inboxView, mine: mineView, tasks: tasksView, calendar: calendarView, timeline: timelineView, time: timeView, people: peopleView, backups: backupsView, overview };
     const place = linePlace();
     tip.hidden = true;
-    main.innerHTML = views[current.view](current.id);
+    main.innerHTML = current.view === "desk" ? D.view(current) : views[current.view](current.id);
+    D.drawn(main);
     putLine(place);
-    document.title = `${count ? `(${count}) ` : ""}${current.view === "overview" ? "Overview" : $("h1", main).textContent} | IzipCore Project Tracker`;
-    if (again) $(again, main)?.focus();
-    if (caret !== null) $(again, main)?.setSelectionRange(caret, caret);
+    document.title = `${count ? `(${count}) ` : ""}${current.view === "overview" ? "Overview" : ($("h1", main)?.textContent ?? current.area.name)} | IzipCore Project Tracker`;
+    putBack();
   }
 
   /* ---- Dialogs ---- */
@@ -865,7 +866,7 @@
       .map(([k, v]) => `<label><input type="radio" name="${name}" value="${k}" /><span>${v}</span></label>`)
       .join("");
   };
-  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const tabs = [...$("#task-form").querySelectorAll('[role="tab"]')];
   function showTab(name) {
     for (const tab of tabs) {
       const on = tab.id === `tab-${name}`;
@@ -874,7 +875,7 @@
       $(`#${tab.getAttribute("aria-controls")}`).hidden = !on;
     }
   }
-  $(".tabs").addEventListener("keydown", (event) => {
+  $("#task-form .tabs").addEventListener("keydown", (event) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
@@ -934,7 +935,7 @@
       form.elements.due.min = form.elements.start.value;
       showTab(tab);
       countTabs();
-      suggest();
+      naming.close();
     }
     form.elements.links?.setCustomValidity("");
     form.elements.estimate?.setCustomValidity("");
@@ -954,7 +955,7 @@
     /* Browsers may scroll a long name to its end; start at the beginning. */
     $(".name", dialog).setSelectionRange(0, 0);
     $(".name", dialog).scrollLeft = 0;
-    if (kind === "task" && row.id) markSeen(row.id);
+    if (kind === "task" && row.id) markSeen({ taskId: row.id });
   }
 
   /* "Everyone" and the people under it exclude each other. With nothing chosen, only admins see it. */
@@ -969,58 +970,14 @@
     $("#access-words").textContent = seenBy(chosenPeople());
   });
 
-  /* ---- @ in a comment: who it could be, to pick with the arrow keys and Enter, or a tap ---- */
   const commentBox = $("#task-form").elements.comment;
-  const whoList = $("#mentions");
-  let picked = 0;
-  function typedName() {
-    const typed = /(?:^|[^\p{L}\p{N}_])@([^@\n]{0,40})$/u.exec(commentBox.value.slice(0, commentBox.selectionStart));
-    return typed?.[1].toLowerCase();
-  }
-  function suggest() {
-    const typed = typedName();
-    const found = typed === undefined ? [] : names(projectOf($("#task-form").elements.projectId.value)).filter((n) => n !== me.name && ` ${n.toLowerCase()}`.includes(` ${typed}`));
-    picked = 0;
-    whoList.innerHTML = found.map((n, i) => `<li role="option" id="mention-${i}" data-act="mention" data-name="${esc(n)}">${esc(n)}</li>`).join("");
-    whoList.hidden = !found.length;
-    commentBox.setAttribute("aria-expanded", found.length > 0);
-    showPicked();
-  }
-  function showPicked() {
-    [...whoList.children].forEach((li, i) => li.setAttribute("aria-selected", i === picked));
-    if (whoList.children.length) commentBox.setAttribute("aria-activedescendant", `mention-${picked}`);
-    else commentBox.removeAttribute("aria-activedescendant");
-  }
-  function mention(name) {
-    const end = commentBox.selectionStart;
-    commentBox.setRangeText(`@${name} `, end - typedName().length - 1, end, "end");
-    suggest();
-    commentBox.focus();
-  }
-  commentBox.addEventListener("input", suggest);
-  commentBox.addEventListener("click", suggest);
-  commentBox.addEventListener("keydown", (event) => {
-    const count = whoList.children.length;
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!count) return;
-    if (step) picked = (picked + step + count) % count;
-    else if (event.key === "Enter" || event.key === "Tab") mention(whoList.children[picked].dataset.name);
-    else if (event.key === "Escape") {
-      whoList.replaceChildren();
-      whoList.hidden = true;
-      commentBox.setAttribute("aria-expanded", false);
-    } else return;
-    event.preventDefault(); /* Without this, Escape would close the whole form. */
-    showPicked();
-  });
-  whoList.addEventListener("pointerdown", (event) => event.preventDefault()); /* Keeps the typing place */
+  const naming = mentions(commentBox, $("#mentions"), () => names(projectOf($("#task-form").elements.projectId.value)).filter((n) => n !== me.name));
 
   /* ---- Files. Like the rest of the form, they are added and removed when the task is saved. ---- */
   const FILE_LIMIT = 10 * 1024 * 1024;
   let newFiles = [];
   let goneFiles = [];
   const shownFiles = () => [...(editing.files || []).filter((f) => !goneFiles.includes(f.id)), ...newFiles];
-  const sizeText = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
   function showFiles() {
     $("#files").innerHTML = shownFiles()
       .map((f) => {
@@ -1041,9 +998,10 @@
     showFiles();
     countTabs();
   });
-  /* Large files go in parts, because the server takes at most this much at once. */
+  /* Large files go in parts, because the server takes at most this much at once. `owner` is the address of what gets it. */
   const PART = 4 * 1024 * 1024;
-  async function sendFile(taskId, file) {
+  async function sendFile(owner, file) {
+    if (file.size > FILE_LIMIT) return { ok: false, error: "The limit is 10 MB." };
     let upload = "";
     let from = 0;
     for (; file.size - from > PART; from += PART) {
@@ -1051,7 +1009,7 @@
       if (!res.ok) return res;
       upload = res.id;
     }
-    return api("POST", `/api/tasks/${encodeURIComponent(taskId)}/files?name=${encodeURIComponent(file.name)}&upload=${upload}`, file.slice(from));
+    return api("POST", `${owner}/files?name=${encodeURIComponent(file.name)}&upload=${upload}`, file.slice(from));
   }
   /* Returns what went wrong, if anything. What was not sent stays in the form for another try. */
   async function sendFiles(taskId) {
@@ -1061,7 +1019,7 @@
       goneFiles = goneFiles.filter((gone) => gone !== id);
     }
     for (const file of [...newFiles]) {
-      const res = await sendFile(taskId, file);
+      const res = await sendFile(`/api/tasks/${encodeURIComponent(taskId)}`, file);
       if (!res.ok) return `The task is saved, but "${file.name}" was not added. ${res.error}`;
       newFiles = newFiles.filter((f) => f !== file);
     }
@@ -1082,7 +1040,7 @@
     $("#log").innerHTML = log
       .map((entry, i) => {
         const when = new Date(entry.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-        return `<li${entry.comment ? ' class="comment"' : ""}><p>${entry.comment ? commentHtml(entry.comment) : esc(logText(entry))}</p>
+        return `<li${entry.comment ? ' class="comment"' : ""}><p>${entry.comment ? commentHtml(entry.comment, names()) : esc(logText(entry))}</p>
           <div><span>${entry.by ? `<b>${esc(entry.by)}</b>, ` : ""}<time datetime="${esc(entry.at)}">${esc(when)}</time></span>${entry.comment && (entry.mine || isAdmin()) ? `<button type="button" data-act="remove-comment" data-at="${i}">Remove</button>` : ""}</div></li>`;
       })
       .reverse()
@@ -1219,6 +1177,7 @@
   main.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.target;
+    if (form.id !== "gate-form") return D.onSubmit(event);
     const res = await sending(form, () => api("POST", GATES[gate].path, Object.fromEntries(new FormData(form))));
     if (!res.ok) {
       if (res.error) $(".gate-error", form).textContent = res.error;
@@ -1253,13 +1212,7 @@
   }
   const personOf = (el) => state.people.find((p) => p.id === Number(el.dataset.id));
 
-  function download(content, name = `project-tracker-${today()}.json`, type = "application/json") {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([content], { type }));
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  }
+  const downloadJson = (content) => download(content, `project-tracker-${today()}.json`, "application/json");
 
   /* ---- Actions ---- */
   const actions = {
@@ -1271,7 +1224,7 @@
         return openForm("project", { phase: "active" });
       }
       openForm("task", {
-        projectId: route().id || state.projects[0].id, status: el.dataset.status, priority: "medium", due: el.dataset.due, owner: el.dataset.owner,
+        projectId: projectOf(route().id)?.id ?? state.projects[0].id, status: el.dataset.status, priority: "medium", due: el.dataset.due, owner: el.dataset.owner, source: el.dataset.source,
       });
     },
     "edit-task": (el) => openForm("task", state.tasks.find((t) => t.id === (el.dataset.id ?? el.dataset.bar)), el.dataset.tab),
@@ -1287,7 +1240,6 @@
       await installer.prompt();
       el.hidden = true; /* The browser offers it again by itself if they said no. */
     },
-    mention: (el) => mention(el.dataset.name),
     "delete-task": (el) => {
       el.closest("dialog").close();
       const { id } = editing;
@@ -1378,11 +1330,7 @@
     print: () => window.print(),
     close: (el) => el.closest("dialog").close(),
     example: () => commit((now) => ({ ...now, ...S.example(today()) }), "Example projects added."),
-    more: (el) => {
-      const open = $(".side").classList.toggle("open");
-      el.setAttribute("aria-expanded", open);
-      el.textContent = open ? "Less" : "More";
-    },
+    menu: () => openMenu(!$(".side").classList.contains("open")),
     reload: () => inTurn(load),
     logout: async () => {
       await api("POST", "/api/logout");
@@ -1432,6 +1380,16 @@
       const { id, name } = personOf(el);
       changePerson(id, { active: true }, `${name} can sign in again.`);
     },
+    positions: (el) => {
+      const p = personOf(el);
+      const dialog = $("#positions-dialog");
+      $("form", dialog).dataset.id = p.id;
+      $("#positions-who").textContent = p.name;
+      $("#positions").innerHTML = state.positions.filter(({ key }) => key !== "everyone")
+        .map(({ key, name }) => `<label><input type="checkbox" value="${esc(key)}"${p.positions.includes(key) ? " checked" : ""} /><span>${esc(name)}</span></label>`).join("");
+      $(".form-error", dialog).textContent = "";
+      dialog.showModal();
+    },
     "copy-secret": async (el) => {
       try {
         await navigator.clipboard.writeText($("#secret").textContent);
@@ -1442,10 +1400,16 @@
         getSelection().selectAllChildren($("#secret"));
       }
     },
-    "export-old": () => download(localStorage.getItem(KEY)),
-    export: () => download(JSON.stringify({ version: 1, projects: state.projects, tasks: state.tasks.map(({ files, time, spent, ...t }) => t) }, null, 2)),
+    "export-old": () => downloadJson(localStorage.getItem(KEY)),
+    export: () => downloadJson(JSON.stringify({ version: 1, projects: state.projects, tasks: state.tasks.map(({ files, time, spent, source, ...t }) => t) }, null, 2)),
     import: () => $("#file").click(),
+    ...D.actions,
   };
+  /* On a phone, the menu opens under the top bar. */
+  function openMenu(open) {
+    $(".side").classList.toggle("open", open);
+    $('[data-act="menu"]').setAttribute("aria-expanded", open);
+  }
   document.addEventListener("click", (event) => {
     const el = event.target.closest("[data-act]");
     if (el && !ignoreClick) actions[el.dataset.act](el);
@@ -1454,6 +1418,14 @@
   $(".skip").addEventListener("click", (event) => {
     event.preventDefault();
     main.focus();
+  });
+  $("#positions-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const positions = [...form.querySelectorAll("input:checked")].map((box) => box.value);
+    const res = await sending(form, () => inTurn(() => api("POST", `/api/people/${form.dataset.id}/positions`, { positions })));
+    if (res.ok) take(res);
+    settle(form, res);
   });
   $("#file").addEventListener("change", async (event) => {
     const file = event.target.files[0];
@@ -1482,11 +1454,13 @@
     if (id) commit((now) => S.moveTask(now, id, value), repeatMessage);
     const person = event.target.dataset.role;
     if (person) changePerson(person, { role: value }, "Role changed.");
+    if (route().view === "desk") D.onChange(event);
   });
   $("#nav").addEventListener("change", (event) => {
     if (event.target.value) location.hash = `#/p/${encodeURIComponent(event.target.value)}`;
   });
   main.addEventListener("input", (event) => {
+    if (route().view === "desk") return D.onInput(event);
     const name = event.target.dataset.filter;
     if (!name) return;
     filters[name] = event.target.value;
@@ -1505,7 +1479,7 @@
   main.addEventListener("dragstart", (event) => {
     const card = event.target.closest?.(".task");
     if (!card) return;
-    dragged = card.dataset.task;
+    dragged = card.dataset.task ?? card.dataset.card;
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", dragged);
     card.classList.add("dragging");
@@ -1516,14 +1490,15 @@
     if (!column) return;
     event.preventDefault();
     column.classList.add("over");
-    dropPoint(column, event.clientY)?.classList.add("before");
+    if (column.dataset.column) dropPoint(column, event.clientY)?.classList.add("before");
   });
   main.addEventListener("drop", (event) => {
     const column = dragged && event.target.closest(".column");
     if (!column) return;
     event.preventDefault();
-    const before = dropPoint(column, event.clientY);
     const id = dragged;
+    if (column.dataset.stage) return D.bring(column.dataset.kind, Number(id), column.dataset.stage);
+    const before = dropPoint(column, event.clientY);
     dragged = null;
     commit((now) => S.moveTask(now, id, column.dataset.column, before?.dataset.task), repeatMessage);
   });
@@ -1538,9 +1513,19 @@
   window.addEventListener("hashchange", () => {
     if (gate) return;
     backupInfo = null;
+    openMenu(false);
+    /* Reading about it is seeing it. */
+    const { view, page, id } = route();
+    if (view === "desk" && id) markSeen({ about: page?.kind, recordId: id });
     render();
     window.scrollTo(0, 0);
     main.focus({ preventScroll: true });
+  });
+  D.start({
+    api, toast, render, sending, sendFile, taskRow, isAdmin,
+    reload: () => inTurn(load), take, isGated: () => Boolean(gate), openTask: (task) => openForm("task", task),
+    get state() { return state; },
+    get me() { return me; },
   });
   if (location.protocol === "file:") {
     gate = "file";

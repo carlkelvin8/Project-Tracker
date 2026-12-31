@@ -9,8 +9,8 @@ comes before what it needs later.
 | # | Step | Why here | State |
 | --- | --- | --- | --- |
 | 1 | Audit and roadmap | To know what to keep | Done |
-| 2 | Foundation: migrations as files, rights in the database, a log of every change, one engine for all records | Everything else stands on it | |
-| 3 | Organization: positions, rights, departments, activity log | Rights have to exist before there is anything to protect | |
+| 2 | Foundation: migrations as files, rights in the database, a log of every change, one engine for all records | Everything else stands on it | Done |
+| 3 | Organization: positions, rights, departments, activity log | Rights have to exist before there is anything to protect | Done |
 | 4 | Readiness checklist | Needed before the first day | |
 | 5 | Products | Sales, marketing, quality and finance refer to them | |
 | 6 | Sales | The first prospects are written to in January | |

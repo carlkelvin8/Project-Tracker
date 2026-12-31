@@ -11,6 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <script src="theme.js"></script>
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="desk.css" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -28,8 +29,9 @@
           <path d="M5.5 17V10.5a6.5 6.5 0 0 1 13 0V17M3.5 17h17M10 20.5a2.2 2.2 0 0 0 4 0" />
         </svg><b id="bell-count"></b>
       </a></div>
-      <button type="button" class="more" data-act="more" aria-expanded="false" aria-controls="side-foot">More</button>
+      <button type="button" class="more" data-act="menu" aria-expanded="false" aria-controls="nav side-foot">Menu</button>
       <div id="timer" hidden><button type="button" data-act="open-timer"></button><b role="timer"></b><button type="button" data-act="timer">Stop</button></div>
+      <button type="button" class="seek" data-act="search"><span>Search</span><kbd>Ctrl K</kbd></button>
       <nav id="nav" aria-label="Main"></nav>
       <div class="side-foot" id="side-foot">
         <p id="who"></p>
@@ -113,7 +115,7 @@
           </div>
           <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity">
             <textarea name="comment" rows="1" maxlength="4000" aria-label="Add a comment. Type @ to notify someone" placeholder="Add a comment. Type @ to notify someone." role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mentions"></textarea>
-            <ul id="mentions" role="listbox" aria-label="People to notify" hidden></ul>
+            <ul id="mentions" class="names" role="listbox" aria-label="People to notify" hidden></ul>
             <ol id="log" aria-label="Comments and history"></ol>
           </div>
           <div role="tabpanel" id="panel-time" aria-labelledby="tab-time">
@@ -149,13 +151,56 @@
             <fieldset class="wide"><legend>Role</legend><div class="picks" data-picks="role"></div></fieldset>
           </div>
         </div>
-        <div class="detail"><p>Everyone can add and change projects and tasks. Admins can also delete projects, import backups and manage people.</p></div>
+        <div class="detail"><p>Everyone can add and change projects and tasks. Admins can also delete projects, import backups and manage people. What else someone can do comes with their positions, which you give them after this.</p></div>
         <p class="form-error" role="alert"></p>
         <div class="dialog-foot">
           <button type="button" class="btn quiet" data-act="close">Cancel</button>
           <button type="submit" class="btn primary">Add person</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="positions-dialog" aria-labelledby="positions-heading">
+      <form method="dialog" id="positions-form">
+        <div class="plan blueprint">
+          <h2 id="positions-heading">Positions</h2>
+          <p class="name" id="positions-who"></p>
+          <div class="specs"><fieldset class="full"><legend>They can have several</legend><div class="picks many tall" id="positions"></div></fieldset></div>
+        </div>
+        <div class="detail"><p>What each position can see, change and approve is under Rights. With several, they can do everything that any of them can.</p></div>
+        <p class="form-error" role="alert"></p>
+        <div class="dialog-foot">
+          <button type="button" class="btn quiet" data-act="close">Cancel</button>
+          <button type="submit" class="btn primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="position-dialog" aria-labelledby="position-heading">
+      <form method="dialog" id="position-form">
+        <div class="plan blueprint">
+          <h2 id="position-heading"></h2>
+          <input class="name" name="name" required maxlength="60" autocomplete="off" aria-label="Name of the position" placeholder="Name the position" />
+          <div class="specs two"><label>Department <select name="departmentId"></select></label></div>
+        </div>
+        <p class="form-error" role="alert"></p>
+        <div class="dialog-foot">
+          <button type="button" class="btn danger" data-act="remove-position">Delete position</button>
+          <button type="button" class="btn quiet" data-act="close">Cancel</button>
+          <button type="submit" class="btn primary">Save position</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="record-dialog" aria-labelledby="record-heading"><form method="dialog" id="record-form" novalidate></form></dialog>
+    <dialog id="step-dialog" aria-labelledby="step-heading"><form method="dialog" novalidate></form></dialog>
+    <dialog id="find-dialog" aria-label="Search">
+      <div class="plan blueprint">
+        <input class="name" id="find-words" type="text" autocomplete="off" aria-label="Search over everything" placeholder="Find anything" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="find-list" />
+      </div>
+      <ul id="find-list" role="listbox" aria-label="Found" hidden></ul>
+      <p id="find-none" class="detail" role="status" hidden>Nothing has that in its name.</p>
+      <div class="dialog-foot"><button type="button" class="btn quiet" data-act="close">Close</button></div>
     </dialog>
 
     <dialog id="restore-dialog" aria-labelledby="restore-heading">
@@ -207,6 +252,11 @@
     <div id="tip" aria-hidden="true" hidden></div>
     <div id="toast" role="status"></div>
     <script src="store.js"></script>
+    <script src="kinds.js"></script>
+    <script src="ui.js"></script>
+    <script src="desk.js"></script>
+    <script src="sheet.js"></script>
+    <script src="areas/company.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
