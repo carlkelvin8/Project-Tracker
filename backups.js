@@ -1,8 +1,9 @@
 /* What a backup looks like outside the database, and which ones to keep. db.js makes them and puts them back.
 
    A backup is one packed line of JSON: { tracker: 1, at, tables: { users: [...], projects: [...], ... } }.
-   A downloaded one goes on with a packed line for each piece of each file: { file, n, data }. Packed parts can
-   simply follow each other, so sending a download takes no more memory than its largest part. */
+   A downloaded one goes on with a packed line for each piece of each file, { file, n, data }, and then the activity log,
+   { audit: [...] }. Packed parts can simply follow each other, so sending a download takes no more memory than its
+   largest part. */
 "use strict";
 const fs = require("node:fs");
 const zlib = require("node:zlib");
@@ -45,7 +46,7 @@ function expired(backups) {
 }
 
 /* ---- Reading a backup from disk: a downloaded one, or a tracker.db from when the tracker kept its data in SQLite.
-   Both give { tables, pieces }, where pieces is a loop over { file, n, data }. ---- */
+   Both give { tables, pieces }, where pieces is a loop over { file, n, data }, and { audit } for the activity log. ---- */
 async function readDownload(path) {
   const lines = readline.createInterface({ input: fs.createReadStream(path).pipe(zlib.createGunzip()), crlfDelay: Infinity })[Symbol.asyncIterator]();
   const { value: first = "" } = await lines.next();
@@ -53,8 +54,8 @@ async function readDownload(path) {
   if (tracker !== 1) throw new Error("It was made by a newer version of the tracker.");
   async function* pieces() {
     for await (const line of lines) {
-      const { file, n, data } = JSON.parse(line);
-      yield { file, n, data: Buffer.from(data, "base64") };
+      const { file, n, data, audit } = JSON.parse(line);
+      yield audit ? { audit } : { file, n, data: Buffer.from(data, "base64") };
     }
   }
   return { tables, pieces: pieces() };

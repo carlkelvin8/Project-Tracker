@@ -149,6 +149,7 @@
       estimate: Number.isInteger(t.estimate) && t.estimate > 0 && t.estimate < 1e6 ? t.estimate : 0, /* In minutes */
       repeat: oneOf(REPEATS, t.repeat, ""),
       anchor: Number.isInteger(t.anchor) && t.anchor > 0 && t.anchor < 32 ? t.anchor : 0,
+      source: /^[a-z]+:\d{1,9}$/.test(t.source) ? t.source : "", /* The record it came from, like meetings:12 */
       links: list(t.links).map(validLink).filter(Boolean),
       checklist: list(t.checklist)
         .map((item) => ({ text: text(item?.text), done: item?.done === true }))

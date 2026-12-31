@@ -7,14 +7,15 @@ const zlib = require("node:zlib");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { Refused, SESSION_DAYS } = require("./db.js");
-const { unpack, packPiece, nameFor } = require("./backups.js");
+const { pack, unpack, packPiece, nameFor } = require("./backups.js");
+const { answer } = require("./desk/routes.js");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2",
   ".png": "image/png", ".webmanifest": "application/manifest+json; charset=utf-8",
 };
-const PUBLIC = /^\/(index\.html|app\.js|store\.js|theme\.js|sw\.js|styles\.css|manifest\.webmanifest|assets\/(fonts\/|izi\/)?[\w-]+\.(svg|png|webp|woff2))$/;
+const PUBLIC = /^\/(index\.html|(app|store|kinds|theme|sw)\.js|styles\.css|manifest\.webmanifest|assets\/(fonts\/|izi\/)?[\w-]+\.(svg|png|webp|woff2))$/;
 const MB = 1024 * 1024;
 const LIMIT = 4 * MB; /* Vercel takes at most 4.5 MB in one request. Larger files come in parts. */
 /* Pictures open in the browser. Everything else downloads, so an uploaded web page can never run here. */
@@ -152,11 +153,11 @@ function createApp({ db, setupCode, hosted = false }) {
     }
 
     /* Open pages ask this every few seconds, and fetch the rest only when it has changed. */
-    if (route === "GET /api/rev") return send(res, 200, { rev: await db.read(async (t) => t.revFor(await allowed(t))) });
+    if (route === "GET /api/rev") return send(res, 200, await db.read(async (t) => ({ rev: t.revFor(await allowed(t)), work: t.work() })));
 
     if (route === "POST /api/changes") return change((t, user, { ops }) => t.change(user, ops));
     if (route === "POST /api/notices/seen") {
-      return change((t, user, { taskId }) => t.markSeen(user, typeof taskId === "string" ? taskId : undefined));
+      return change((t, user, which) => t.markSeen(user, which));
     }
     if (route === "POST /api/timer") {
       return change(async (t, user, { taskId, day }) => ({ stopped: await t.setTimer(user, typeof taskId === "string" ? taskId : undefined, day) }));
@@ -195,11 +196,12 @@ function createApp({ db, setupCode, hosted = false }) {
       const data = await body(req);
       return send(res, 200, await db.note(async (t) => t.addPart(await allowed(t), part[1] && Number(part[1]), data)));
     }
-    const added = /^POST \/api\/tasks\/([\w-]+)\/files$/.exec(route);
+    const added = /^POST \/api\/(?:tasks\/([\w-]+)|records\/(\w+)\/(\d{1,9}))\/files$/.exec(route);
     if (added) {
       const data = await body(req);
       const upload = /^\d{1,9}$/.exec(url.searchParams.get("upload"));
-      await db.write(async (t) => t.addFile(await allowed(t), added[1], url.searchParams.get("name") ?? "", data, upload ? Number(upload[0]) : undefined));
+      const owner = added[1] ? { taskId: added[1] } : { kind: added[2], recordId: Number(added[3]) };
+      await db.write(async (t) => t.addFile(await allowed(t), owner, url.searchParams.get("name") ?? "", data, upload ? Number(upload[0]) : undefined));
       return send(res, 200, {});
     }
     const file = /^(GET|DELETE) \/api\/files\/(\d{1,9})$/.exec(route);
@@ -245,18 +247,32 @@ function createApp({ db, setupCode, hosted = false }) {
       }));
     }
     if (backup?.[1] === "GET" && !backup[3]) {
-      const { at, files, data } = await db.read(async (t) => {
+      const { at, files, data } = await db.note(async (t) => {
         await admin(t);
-        return t.findBackup(Number(backup[2]));
+        const found = await t.findBackup(Number(backup[2]));
+        await t.noteAudit("backups", found.id, found.at.slice(0, 16).replace("T", " "), "downloaded a backup");
+        return found;
       });
       return sendParts(res, {
         "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${nameFor(at)}"`,
       }, (async function* () {
         yield data;
         for (const id of files) for await (const piece of piecesOf(id)) yield packPiece(id, piece.n, piece.data);
+        for (let last = 0; ;) {
+          const lines = (await db.read((t) => t.logUpTo(at, last))).map((row) => row.line);
+          if (!lines.length) return;
+          yield pack({ audit: lines });
+          last = lines.at(-1).id;
+        }
       })());
     }
-    throw new Refused(404, "There is nothing here.");
+    const input = async () => {
+      const data = await body(req);
+      return data.length ? parse(data) : {};
+    };
+    const found = await answer({ db, route, url, allowed, input });
+    if (!found) throw new Refused(404, "There is nothing here.");
+    return send(res, 200, found);
   }
 
   function page(req, res, url) {

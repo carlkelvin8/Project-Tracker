@@ -16,13 +16,18 @@ const OLD_DATA = path.join("data", "tracker.db"); /* Where it all was before it 
 async function restore(db, file) {
   const { tables, pieces } = await readBackup(file);
   const highest = Math.max(0, ...tables.files.map((f) => f.id));
-  const shift = await db.write(async (t) => {
+  const { shift, logBefore } = await db.write(async (t) => {
     if (!(await t.isEmpty())) await t.addBackup("before-restore");
-    return t.reserveFiles(highest);
+    return { shift: await t.reserveFiles(highest), logBefore: await t.lastLog() };
   });
-  for await (const { file: id, n, data } of pieces) await db.write((t) => t.addPiece(id + shift, n, data));
-  const files = tables.files.map((f) => ({ ...f, id: f.id + shift }));
-  await db.write((t) => t.replaceAll({ tables: { ...tables, files } }));
+  try {
+    for await (const { file: id, n, data, audit } of pieces) await db.write((t) => (audit ? t.addToLog(audit) : t.addPiece(id + shift, n, data)));
+    const files = tables.files.map((f) => ({ ...f, id: f.id + shift }));
+    await db.write((t) => t.replaceAll({ tables: { ...tables, files }, logBefore }));
+  } catch (error) {
+    await db.write((t) => t.dropFromLog(logBefore));
+    throw error;
+  }
   const live = (rows) => rows.filter((row) => !row.deleted_at).length;
   return { projects: live(tables.projects), tasks: live(tables.tasks), people: tables.users.length };
 }

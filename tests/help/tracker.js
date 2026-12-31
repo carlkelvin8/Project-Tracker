@@ -32,16 +32,19 @@ async function start(t) {
   const admin = client();
   const made = await admin("POST", "/api/setup", { code: "code", name: "Ana", email: "ana@a.test", password: "password1" });
   assert.equal(made.status, 200);
-  /* Adds a member who has already chosen their own password. */
-  const join = async (name) => {
+  /* Adds a member who has already chosen their own password, with these positions. */
+  const join = async (name, ...positions) => {
     const email = `${name.toLowerCase()}@a.test`;
     const { data } = await admin("POST", "/api/people", { name, email, role: "member" });
     const call = client();
     await call("POST", "/api/login", { email, password: data.password });
     assert.equal((await call("POST", "/api/password", { current: data.password, next: "password2" })).status, 200);
+    if (positions.length) await give(name, ...positions);
     return call;
   };
-  return { client, admin, join, db, look, nextDay };
+  const idOf = async (name) => (await admin("GET", "/api/state")).data.people.find((p) => p.name === name).id;
+  const give = async (name, ...positions) => assert.equal((await admin("POST", `/api/people/${await idOf(name)}/positions`, { positions })).status, 200);
+  return { client, admin, join, give, idOf, db, look, nextDay };
 }
 /* Does what the page does: change the state it has, and send the difference. */
 async function save(call, change, extra = {}) {
@@ -50,6 +53,34 @@ async function save(call, change, extra = {}) {
   const ops = S.diff(data, next).map((op) => (op.type === "task" ? { ...op, ...extra } : op));
   return { before: data, next, ...(await call("POST", "/api/changes", { ops })) };
 }
+/* Adds a record, or changes one, and gives its id. It has to work; `refused` is for when it must not. */
+async function put(call, kind, row, id) {
+  const res = await call(id ? "PATCH" : "POST", `/api/records/${kind}${id ? `/${id}` : ""}`, row);
+  assert.equal(res.status, 200, `${kind}: ${res.data.error}`);
+  return res.data.id;
+}
+const show = async (call, kind, id) => {
+  const res = await call("GET", `/api/records/${kind}/${id}`);
+  assert.equal(res.status, 200, `${kind} ${id}: ${res.data.error}`);
+  return res.data;
+};
+const list = async (call, kind, query = "") => {
+  const res = await call("GET", `/api/records/${kind}${query && `?${query}`}`);
+  assert.equal(res.status, 200, `${kind}: ${res.data.error}`);
+  return res.data;
+};
+/* Takes a step, like "approve", from the version that is there now. */
+async function step(call, kind, id, name, input = {}) {
+  const res = await call("POST", `/api/records/${kind}/${id}/do/${name}`, input);
+  assert.equal(res.status, 200, `${kind} ${id}, ${name}: ${res.data.error}`);
+  return res.data;
+}
+async function refused(status, words, call, method, path, data) {
+  const res = await call(method, path, data);
+  assert.equal(res.status, status, `${method} ${path}: ${JSON.stringify(res.data).slice(0, 200)}`);
+  if (words) assert.match(res.data.error, words);
+  return res.data;
+}
 const withSite = (s) => S.saveTask(S.saveProject(s, { id: "p", name: "Site" }), { id: "a", projectId: "p", title: "A", comment: "Hi" });
 
-module.exports = { start, save, withSite };
+module.exports = { start, save, withSite, put, show, list, step, refused };

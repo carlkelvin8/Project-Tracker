@@ -4,29 +4,26 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const S = require("./public/store.js");
+const K = require("./public/kinds.js");
 const { PIECE, expired, pack } = require("./backups.js");
+const { Refused } = require("./refused.js");
+const { desk, EXTRA, STAYS } = require("./desk/index.js");
 
 const SESSION_DAYS = 30;
 const KEEP_DELETED_DAYS = 30;
 const KEEP_NOTICES_DAYS = 60;
 const FILE_LIMIT = 10; /* MB */
-
-/* An error the person can act on; server.js sends it as { error } with this status. */
-class Refused extends Error {
-  constructor(status, message, extra = {}) {
-    super(message);
-    this.status = status;
-    this.extra = extra;
-  }
-}
+const MAX_TRIES = 10;
 
 /* Each file in migrations/ runs once on a database, in the order of their numbers. To change the tables, add one;
    never edit one that has been used. */
 const FOLDER = path.join(__dirname, "migrations");
 const STEPS = fs.readdirSync(FOLDER).filter((name) => name.endsWith(".sql")).sort().map((name) => fs.readFileSync(path.join(FOLDER, name), "utf8"));
 /* What a backup holds, in an order that puts nothing before what it belongs to */
-const KEPT = ["users", "projects", "tasks", "log", "files", "times"];
-const COUNTED = { users: "id", projects: "added", log: "id", files: "id", times: "id" };
+const RECORDS = [...Object.keys(K.KINDS), ...EXTRA]; /* See desk/ */
+const KEPT = ["users", "projects", "tasks", "log", "files", "times", ...RECORDS, ...STAYS];
+const COUNTED = { users: "id", projects: "added", log: "id", files: "id", times: "id", ...Object.fromEntries(RECORDS.map((table) => [table, "id"])) };
+const VERSIONED = ["projects", "tasks", ...Object.keys(K.KINDS)];
 
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
 const scrypt = (password, salt) =>
@@ -101,9 +98,9 @@ function open(sql, { schema = "tracker" } = {}) {
      `note` does not wait for them: it is for signing in and the like, which no open page shows. */
   const start = `set local search_path to ${schema}; set local idle_in_transaction_session_timeout = '20s'; set local lock_timeout = '20s';`;
   const OPENINGS = {
-    read: `begin isolation level repeatable read read only; ${start} select rev from meta`,
-    write: `begin; ${start} select rev from meta for update`,
-    note: `begin; ${start} select rev from meta`,
+    read: `begin isolation level repeatable read read only; ${start} select rev, work from meta`,
+    write: `begin; ${start} select rev, work from meta for update`,
+    note: `begin; ${start} select rev, work from meta`,
   };
   let cache = { rev: -1 }; /* What everyone's page is made from, so that it is read once for each change */
   async function run(kind, work) {
@@ -114,7 +111,7 @@ function open(sql, { schema = "tracker" } = {}) {
     await ready;
     let loaded;
     const result = await sql.transaction(OPENINGS[kind], ({ query, opened }) =>
-      work(operations(query, opened[0].rev, cache, (rows) => (loaded = rows))));
+      work(operations(query, opened[0], cache, (rows) => (loaded = rows))));
     if (loaded) cache = loaded; /* Only now is it sure that these rows are what the others see. */
     return result;
   }
@@ -136,15 +133,19 @@ function open(sql, { schema = "tracker" } = {}) {
      Each try counts before it is checked, so that many at the same moment do not get around it. */
   async function login(input, place) {
     const address = String(input.email ?? "").trim();
-    const { user, key } = await note(async (t) => {
+    const { user, key, tries } = await note(async (t) => {
       const found = await t.userByEmail(address);
       const mark = hashToken(`${place} ${address.toLowerCase()} ${found?.password ?? ""}`);
-      if (!(await t.countTry(mark))) throw new Refused(429, "Too many tries. Wait 15 minutes, then try again.");
-      return { user: found, key: mark };
+      const count = await t.countTry(mark);
+      if (!count) throw new Refused(429, "Too many tries. Wait 15 minutes, then try again.");
+      return { user: found, key: mark, tries: count };
     });
     /* Check something either way, so the time taken does not tell which emails exist. */
     const right = await checkPassword(String(input.password ?? "").slice(0, 200), user ? user.password : await decoy);
-    if (!user || !right) throw new Refused(401, "That email and password do not match.");
+    if (!user || !right) {
+      if (user && tries === MAX_TRIES) await note((t) => t.noteAudit("users", user.id, user.name, `${tries} wrong passwords in a row`));
+      throw new Refused(401, "That email and password do not match.");
+    }
     return note(async (t) => {
       await t.forgetTries(key);
       return t.startSession(user.id);
@@ -206,7 +207,7 @@ function open(sql, { schema = "tracker" } = {}) {
 }
 
 /* Everything that can be done inside one transaction. In the SQL, each ? is the next argument. */
-function operations(query, revAtStart, cache, remember) {
+function operations(query, { rev: revAtStart, work: workAtStart }, cache, remember) {
   const all = (text, ...args) => {
     let n = 0;
     return query(text.replace(/\?/g, () => `$${(n += 1)}`), args.map(plain));
@@ -230,7 +231,8 @@ function operations(query, revAtStart, cache, remember) {
 
   /* ---- People ---- */
   const isEmpty = async () => !(await get("select 1 from users limit 1"));
-  const users = () => all("select id, name, email, role, active from users order by lower(name)");
+  const positionsOf = "array(select h.position from holds h join positions p on p.key = h.position where h.user_id = u.id order by p.place) as positions";
+  const users = () => all(`select u.id, u.name, u.email, u.role, u.active, ${positionsOf} from users u order by lower(u.name)`);
   const userByEmail = (address) => get("select * from users where lower(email) = lower(?) and active", address);
   async function insertUser(person, password, mustChange) {
     try {
@@ -245,20 +247,32 @@ function operations(query, revAtStart, cache, remember) {
   }
   async function startSession(userId) {
     const token = crypto.randomBytes(32).toString("base64url");
+    const { name } = await get("select name, set_config('tracker.person', id::text, true) as person from users where id = ?", userId);
     await run("insert into sessions values (?, ?, ?)", hashToken(token), userId, daysFromNow(SESSION_DAYS));
+    await noteAudit("users", userId, name, "signed in");
     return token;
   }
-  const userOf = async (token) => (token
-    ? get(`select u.id, u.name, u.email, u.role, u.must_change as "mustChange", u.rev from sessions s join users u on u.id = s.user_id
-           where s.token = ? and s.expires > ? and u.active`, hashToken(token), now())
-    : undefined);
+  /* For the activity log, when no record changes. The log keeps who it was by itself: the person set below. */
+  const noteAudit = (kind, id, title, what, words = "") => run("select note_audit('log', ?, ?, ?, ?, ?)", kind, String(id), title, what, words);
+  /* `rights` has a level for each area, from all the positions they have. */
+  const ACCOUNT = `u.id, u.name, u.email, u.role, u.must_change as "mustChange", u.rev, ${positionsOf},
+    (select coalesce(jsonb_object_agg(a.key, level_in(a.key, u.id)), '{}') from areas a) as rights`;
+  /* Finding them also tells the database who is asking, for the log. */
+  async function userOf(token) {
+    if (!token) return undefined;
+    const found = await get(`select ${ACCOUNT}, set_config('tracker.person', u.id::text, true) as person from sessions s join users u on u.id = s.user_id
+      where s.token = ? and s.expires > ? and u.active`, hashToken(token), now());
+    if (found) delete found.person;
+    return found;
+  }
+  const userAgain = (user) => get(`select ${ACCOUNT} from users u where u.id = ?`, user.id);
   const logout = (token) => run("delete from sessions where token = ?", hashToken(token));
   async function countTry(key) {
     await get("select pg_advisory_xact_lock(hashtext(?)) is null as locked", key);
     const { n } = await get("select count(*)::integer as n from misses where key = ? and at > ?", key, daysFromNow(-1 / 96));
-    if (n >= 10) return false;
+    if (n >= MAX_TRIES) return 0;
     await run("insert into misses values (?, ?)", key, now());
-    return true;
+    return n + 1;
   }
   const forgetTries = (key) => run("delete from misses where key = ?", key);
   /* Signs them out everywhere, but not where `keep` is in use. */
@@ -301,6 +315,7 @@ function operations(query, revAtStart, cache, remember) {
     const loaded = {
       rev,
       people: await users(),
+      positions: await all("select key, name from positions order by place, name"),
       projects: await all("select id, name, client, about, phase, due, people, version from projects where deleted_at is null order by added"),
       tasks: await all('select * from tasks where deleted_at is null order by pos, id collate "C"'),
       log: await all(`select l.*, coalesce(u.name, l.by_name) as by from log l
@@ -336,18 +351,20 @@ function operations(query, revAtStart, cache, remember) {
     const people = user.role === "admin" ? data.people : data.people.map(({ email: hidden, ...p }) => p);
     const { rev: own, ...me } = user;
     return {
-      rev: revFor(user), me, people, tasks, projects,
+      rev: revFor(user), work: t.work(), me, people, positions: data.positions, tasks, projects,
       timer: (await get('select task_id as "taskId", started from timers where user_id = ?', user.id)) ?? null,
-      notices: (await notices(user)).filter((n) => byId.has(n.taskId)),
+      notices: (await notices(user)).filter((n) => (n.about ? Object.hasOwn(K.KINDS, n.about) && K.canOpen(user, n.about) : byId.has(n.taskId))),
       ...(user.role === "admin" ? { backupProblem: await backupProblem() } : {}),
     };
   }
 
-  /* ---- Notifications: a task given to you, @you in a comment, or a comment on a task you own or commented on ---- */
+  /* ---- Notifications: a task given to you, @you in a comment, or a comment on a task you own or commented on.
+     Those about the company's records have `about`, the kind, and `recordId`; desk/ makes them. ---- */
   const notices = (user) => all(
-    `select n.id, n.task_id as "taskId", n.kind, n.at, n.seen, u.name as by, coalesce(l.comment, '') as comment from notices n
-     join tasks t on t.id = n.task_id join users u on u.id = n.by_id left join log l on l.id = n.log_id
-     where n.user_id = ? and t.deleted_at is null order by n.id desc limit 50`, user.id);
+    `select n.id, n.task_id as "taskId", n.about, n.record_id as "recordId", n.heading, n.kind, n.at, n.seen, coalesce(u.name, '') as by,
+     coalesce(l.comment, n.words) as comment from notices n
+     left join tasks t on t.id = n.task_id left join users u on u.id = n.by_id left join log l on l.id = n.log_id
+     where n.user_id = ? and (n.about is not null or t.deleted_at is null) order by n.id desc limit 50`, user.id);
   const notify = (kind, by, taskId, people, logId = null) =>
     insertAll("notices", people.map((p) => ({ user_id: p.id, task_id: taskId, log_id: logId, kind, by_id: by.id, at: now() })));
   async function others(user, task) {
@@ -368,9 +385,11 @@ function operations(query, revAtStart, cache, remember) {
     await notify("mention", user, task.id, people.filter((p) => named.has(p.name)), logId);
     await notify("comment", user, task.id, people.filter((p) => !named.has(p.name) && (talking.has(p.id) || isNamed(task.owner)(p))), logId);
   }
-  /* Those about one task, or all of them. Only their own pages show it. */
-  async function markSeen(user, taskId) {
-    await run("update notices set seen = true where user_id = ? and not seen and (?::text is null or task_id = ?)", user.id, taskId ?? null, taskId ?? null);
+  /* Those about one task or record, or all of them. Only their own pages show it. */
+  async function markSeen(user, { taskId, about, recordId }) {
+    const one = typeof taskId === "string" ? ["and task_id = ?", taskId]
+      : typeof about === "string" ? ["and about = ? and record_id = ?::integer", about, Number.isInteger(recordId) ? recordId : 0] : [""];
+    await run(`update notices set seen = true where user_id = ? and not seen ${one[0]}`, user.id, ...one.slice(1));
     ({ rev: user.rev } = await get("update users set rev = rev + 1 where id = ? returning rev", user.id));
   }
 
@@ -407,12 +426,12 @@ function operations(query, revAtStart, cache, remember) {
   const taskRow = (t, version) => ({
     id: t.id, project_id: t.projectId, title: t.title, notes: t.notes, owner: t.owner, status: t.status, priority: t.priority,
     start: t.start, due: t.due, estimate: t.estimate, repeat: t.repeat, anchor: t.anchor,
-    links: JSON.stringify(t.links), checklist: JSON.stringify(t.checklist), pos: t.pos, version,
+    links: JSON.stringify(t.links), checklist: JSON.stringify(t.checklist), pos: t.pos, version, source: t.source,
   });
   const putTasks = (list) => insertAll("tasks", list, `on conflict (id) do update set project_id = excluded.project_id, title = excluded.title,
     notes = excluded.notes, owner = excluded.owner, status = excluded.status, priority = excluded.priority, start = excluded.start,
     due = excluded.due, estimate = excluded.estimate, repeat = excluded.repeat, anchor = excluded.anchor, links = excluded.links,
-    checklist = excluded.checklist, pos = excluded.pos, version = excluded.version, deleted_at = null`);
+    checklist = excluded.checklist, pos = excluded.pos, version = excluded.version, source = excluded.source, deleted_at = null`);
   async function saveTask(user, op) {
     const t = S.cleanTask(op.row);
     checkId(t.id);
@@ -479,20 +498,36 @@ function operations(query, revAtStart, cache, remember) {
     for (let i = 0; i * PIECE < data.length; i++) await addPiece(id, next + i, data.subarray(i * PIECE, (i + 1) * PIECE));
     return { id, size: size + data.length };
   }
-  /* `data` is the whole file, or the last part of an upload. */
-  async function addFile(user, taskId, name, data, upload) {
-    await liveTask(user, taskId);
+  /* `owner` is { taskId }, or { kind, recordId } for the company's records. `data` is the whole file, or the last part
+     of an upload. */
+  async function addFile(user, owner, name, data, upload) {
+    if (owner.taskId) await liveTask(user, owner.taskId);
+    else await t.asPerson(user, () => t.openForFiles(user, owner.kind, owner.recordId));
     /* Keep the last part of a path, without control characters. */
     const clean = text(String(name).split(/[\\/]/).pop().replace(/\p{C}/gu, ""), 200, "That file needs a name of at most 200 characters.");
     const { id, size } = await addPart(user, upload, data);
     await run("delete from uploads where id = ?", id);
-    await run("insert into files (id, task_id, name, size, at, user_id) values (?, ?, ?, ?, ?, ?)", id, taskId, clean, size, now(), user.id);
-    await addLog(taskId, user.id, { at: now(), field: "file", to: clean });
+    await putFile(id, owner, clean, size, user.id);
+    if (!owner.taskId) return fileChanged(owner, clean, "file added");
+    await addLog(owner.taskId, user.id, { at: now(), field: "file", to: clean });
     await changed();
   }
+  const putFile = (id, { taskId = null, kind = null, recordId = null }, name, size, userId, shared = false) =>
+    run("insert into files (id, task_id, kind, record_id, name, size, at, user_id, shared) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, taskId, kind, recordId, name, size, now(), userId, shared);
+  async function fileChanged({ kind, recordId }, name, what) {
+    await run("select note_audit(?, ?, ?, '', ?, ?)", K.KINDS[kind].area, kind, String(recordId), what, name);
+    await t.touched();
+  }
   async function findFile(user, id) {
-    const file = await get("select f.id, f.name, f.size, t.project_id from files f join tasks t on t.id = f.task_id where f.id = ? and t.deleted_at is null", id);
-    if (!file || !(await projectSeenBy(user, file.project_id))) throw new Refused(404, "That file is not here any more.");
+    const gone = new Refused(404, "That file is not here any more.");
+    const file = await get("select id, name, size, kind, record_id, task_id from files where id = ?", id);
+    if (!file) throw gone;
+    if (file.kind) {
+      if (!(await t.asPerson(user, () => get("select 1 as here from files where id = ?", id)))) throw gone;
+    } else {
+      const task = await get("select project_id from tasks where id = ? and deleted_at is null", file.task_id);
+      if (!task || !(await projectSeenBy(user, task.project_id))) throw gone;
+    }
     return file;
   }
   /* The next piece of a file, or undefined after the last. As text, because the driver reads every answer as text. */
@@ -501,11 +536,13 @@ function operations(query, revAtStart, cache, remember) {
     return found && Buffer.from(found.data, "base64");
   }
   async function removeFile(user, id) {
-    const file = await get("select task_id, name, user_id from files where id = ?", id);
+    const file = await get('select task_id, kind, record_id as "recordId", name, user_id from files where id = ?', id);
     if (!file) return;
-    await liveTask(user, file.task_id);
+    if (file.kind) await t.asPerson(user, () => t.openForFiles(user, file.kind, file.recordId));
+    else await liveTask(user, file.task_id);
     if (file.user_id !== user.id && user.role !== "admin") throw new Refused(403, "You can remove only the files you added.");
     await run("delete from files where id = ?", id);
+    if (file.kind) return fileChanged(file, file.name, "file removed");
     await addLog(file.task_id, user.id, { at: now(), field: "file", from: file.name });
     await changed();
   }
@@ -584,7 +621,7 @@ function operations(query, revAtStart, cache, remember) {
   };
   async function addBackup(kind) {
     const tables = {};
-    for (const table of KEPT) tables[table] = await all(`select * from ${table} order by ${COUNTED[table] ?? "id"}`);
+    for (const table of KEPT) tables[table] = await all(`select * from ${table} order by ${COUNTED[table] ?? (table === "tasks" ? "id" : "1")}`);
     const at = now();
     const data = pack({ tracker: 1, at, tables });
     const live = (table) => tables[table].filter((row) => !row.deleted_at).length;
@@ -612,20 +649,34 @@ function operations(query, revAtStart, cache, remember) {
       await run(`select setval(pg_get_serial_sequence('${table}', '${column}'), greatest(nextval(pg_get_serial_sequence('${table}', '${column}')), (select max(${column}) from ${table})))`);
     }
   };
-  /* Takes the projects, tasks, history, files and time from a backup. Accounts stay as they are now, so that nobody
-     gets back an old password, or access that was removed. */
-  async function restore({ tables }) {
+  /* While rows are put in place or cleared out, nothing is added to the activity log, and the order does not matter. */
+  const quietly = () => run("select set_config('tracker.quiet', 'on', true)").then(() => run("set constraints all deferred"));
+  /* Takes everything but accounts, positions, rights and settings from a backup. Those stay as they are now, so that
+     nobody gets back an old password, or access that was removed. What the backup does not know yet goes away, as it was
+     not there then; the backup that is made first still has it. */
+  async function restore({ at, tables }) {
     const accounts = new Map((await all("select id, email from users")).map((u) => [u.id, u.email]));
     if (tables.users.some((u) => accounts.get(u.id) !== u.email)) {
       throw new Refused(409, "That backup has accounts this tracker does not. The README says how to restore those too.");
     }
     /* Higher than any version an open page may hold, so none of them can save over what was restored. */
-    const { bump } = await get("select greatest((select max(version) from projects), (select max(version) from tasks), 0) + 1 as bump");
-    for (const table of ["files", "log", "times", "tasks", "projects"]) await run(`delete from ${table}`);
+    const { bump } = await get(`select greatest(0, ${VERSIONED.map((table) => `(select max(version) from ${table})`).join(", ")}) + 1 as bump`);
+    await quietly();
+    await run("delete from notices where about is not null");
+    for (const table of [...RECORDS, "files", "log", "times", "tasks", "projects"]) await run(`delete from ${table}`);
     const newer = (list) => list.map((row) => ({ ...row, version: row.version + bump }));
-    for (const table of KEPT.slice(1)) await insertAll(table, ["projects", "tasks"].includes(table) ? newer(tables[table]) : tables[table]);
+    for (const table of KEPT) {
+      if (table === "users" || STAYS.includes(table)) continue;
+      const list = tables[table] ?? [];
+      await insertAll(table, VERSIONED.includes(table) ? newer(list) : list);
+    }
+    await run("update positions set department_id = null where department_id not in (select id from departments)");
+    await t.afterRestore();
     await setCounters();
+    await run("select set_config('tracker.quiet', '', true)");
+    await noteAudit("backups", "", at.slice(0, 16).replace("T", " "), "restored a backup");
     await changed();
+    await t.touched();
   }
 
   /* ---- Putting a whole backup in place, accounts too: for `npm run restore` ---- */
@@ -636,19 +687,39 @@ function operations(query, revAtStart, cache, remember) {
     return last;
   }
   const addPiece = (fileId, n, data) => run("insert into pieces values (?, ?, ?)", fileId, n, data);
-  async function replaceAll({ tables }) {
+  /* `logBefore` is the last line of the activity log from before. What came after it is from the backup. */
+  async function replaceAll({ tables, logBefore }) {
     await run("set local idle_in_transaction_session_timeout = 0"); /* Sending it all can take a while from home. */
-    for (const table of ["sessions", "misses", "uploads", "notices", "timers", "files", "log", "times", "tasks", "projects", "users"]) await run(`delete from ${table}`);
-    for (const table of KEPT) await insertAll(table, tables[table]);
+    await quietly();
+    /* A backup from before there were positions leaves those that are here. */
+    const stays = STAYS.filter((table) => !tables[table]);
+    for (const table of ["sessions", "misses", "uploads", "notices", "timers", "holds", ...RECORDS, ...STAYS.filter((table) => !stays.includes(table)).reverse(),
+      "files", "log", "times", "tasks", "projects", "users"]) await run(`delete from ${table}`);
+    for (const table of KEPT) if (!stays.includes(table)) await insertAll(table, tables[table] ?? []);
+    if (!tables.departments) await run("update positions set department_id = null");
+    await run("delete from audit where id <= ?::bigint", logBefore);
+    await t.afterRestore();
     const short = await get(`select f.name from files f where f.size <> (select coalesce(sum(length(p.data)), 0) from pieces p where p.file_id = f.id)`);
     if (short) throw new Error(`That backup is not whole: "${short.name}" is missing or cut off. Download it again.`);
     await setCounters();
     await changed();
   }
 
+  /* The activity log is not in the backups that are kept here: it cannot be changed, and it would fill them. It goes
+     along with a download, some lines at a time. */
+  const logUpTo = (at, after) => all("select to_jsonb(a) as line from audit a where id > ?::bigint and at <= ?::timestamptz order by id limit 2000", after, at);
+  const lastLog = async () => (await get("select coalesce(max(id), 0) as last from audit")).last;
+  const addToLog = (lines) => insertAll("audit", lines.map(({ id, ...line }) => line));
+  const dropFromLog = async (after) => {
+    await quietly();
+    await run("delete from audit where id > ?::bigint", after);
+  };
+
   /* Deleted rows stay a while so that Undo works, then go for good. */
   async function clearOut() {
     const before = daysFromNow(-KEEP_DELETED_DAYS);
+    await quietly();
+    await t.clearRecords(before);
     const old = "(select id from tasks where deleted_at < ?)";
     await run(`delete from log where task_id in ${old}`, before);
     await run(`delete from files where task_id in ${old}`, before);
@@ -663,11 +734,13 @@ function operations(query, revAtStart, cache, remember) {
       and not exists (select 1 from backups b where p.file_id = any (b.files))`);
   }
 
-  return {
+  const t = {
+    all, get, run, insertAll, changed, workAtStart, now, noteAudit, putFile, userAgain, logUpTo, lastLog, addToLog, dropFromLog,
     revFor, isEmpty, users, userByEmail, insertUser, startSession, userOf, logout, countTry, forgetTries, setPassword, changeUser,
     addPerson, changePerson, state, change, markSeen, importProjects, addPart, addFile, findFile, piece, removeFile, addTime, removeTime, setTimer,
     backups, findBackup, addBackup, setProblem, dailyDue, startDaily, restore, reserveFiles, addPiece, replaceAll, clearOut,
   };
+  return desk(t);
 }
 
 module.exports = { open, Refused, SESSION_DAYS };
