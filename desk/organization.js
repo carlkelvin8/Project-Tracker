@@ -106,5 +106,8 @@ module.exports = (t) => {
     return {};
   }
 
-  return { settings, saveSetting, organization, setPositions, setRight, savePosition, removePosition, accountability, answersFor };
+  /* Who leads a department counts for what they may do, which every open page has to know. */
+  const kinds = { departments: { always: () => t.asServer(t.changed) } };
+
+  return { kinds, settings, saveSetting, organization, setPositions, setRight, savePosition, removePosition, accountability, answersFor };
 };

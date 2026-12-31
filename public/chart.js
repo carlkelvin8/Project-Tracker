@@ -2,12 +2,14 @@
    its numbers as a table. Their colors are --s1 to --s4 in desk.css, in this order, checked for color blindness. */
 (function () {
   "use strict";
+  const S = window.Store;
   const K = window.Kinds;
   const { $, esc } = window.UI;
   const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
   const FORMATS = {
     count: { full: (n) => n.toLocaleString("en"), short: (n) => (Math.abs(n) < 1e4 ? n.toLocaleString("en") : compact.format(n)), unit: 1 },
     money: { full: (n) => K.peso(Math.round(n)), short: (n) => `${n < 0 ? "-" : ""}₱${compact.format(Math.abs(n) / 100)}`, unit: 100 },
+    time: { full: (n) => S.minutesText(Math.round(n)), short: (n) => `${Math.round(n / 60)}h`, unit: 60 }, /* In minutes */
     percent: { full: (n) => `${n.toLocaleString("en", { maximumFractionDigits: 1 })}%`, short: (n) => `${n}%`, unit: 1 },
   };
 
@@ -90,11 +92,12 @@
   }
 
   /* Which time it is about: the buttons over the charts. It lives in the address, as `by` and `at`. */
-  function periodBar(query, today, usual = "month") {
+  /* `more` is another choice next to it, like a department. */
+  function periodBar(query, today, usual = "month", more = "") {
     const P = window.Period;
     const { by, at, all } = P.span(query.get("by") ?? usual, query.get("at") || today);
     const turn = (to, words, off) => `<button type="button" class="btn quiet" data-act="period" data-at="${to}" aria-label="${words}"${off ? " disabled" : ""}><i aria-hidden="true"></i></button>`;
-    return `<div class="period no-print"><div class="switch" role="group" aria-label="Show by">${Object.entries(P.BY).map(([key, [name]]) => `<button type="button" data-act="period" data-by="${key}" aria-pressed="${key === by}">${name}</button>`).join("")}</div>
+    return `<div class="period no-print"><div class="switch" role="group" aria-label="Show by">${Object.entries(P.BY).map(([key, [name]]) => `<button type="button" data-act="period" data-by="${key}" aria-pressed="${key === by}">${name}</button>`).join("")}</div>${more}
       <div class="turn">${turn(P.step(by, at, -1), "Earlier")}<b role="status">${esc(all.at(-1).name)}</b>${turn(P.step(by, at, 1), "Later", P.step(by, at, 1) > today)}</div></div>`;
   }
 

@@ -38,12 +38,19 @@ function records({ all, get, run, workAtStart }, special) {
 
   /* ---- As whom ---- */
   /* From here to the end of the transaction, the database lets through only what this person may do. */
-  const become = (user) => get("select set_config('tracker.person', ?, true), set_config('role', 'tracker_app', true)", String(user.id));
+  let isPerson = false;
+  async function become(user) {
+    isPerson = true;
+    await get("select set_config('tracker.person', ?, true), set_config('role', 'tracker_app', true)", String(user.id));
+  }
   /* For the few things the server does on someone's behalf. After an error the whole transaction is over anyway. */
   async function asServer(work) {
+    if (!isPerson) return work();
     await run("reset role");
+    isPerson = false;
     const result = await work();
     await run("set local role tracker_app");
+    isPerson = true;
     return result;
   }
   /* The other way around: one thing as the person, in the middle of what the server does */
@@ -51,6 +58,7 @@ function records({ all, get, run, workAtStart }, special) {
     await become(user);
     const result = await work();
     await run("reset role");
+    isPerson = false;
     return result;
   }
   /* The version of the records. Pages look again when it goes up. */
@@ -185,6 +193,7 @@ function records({ all, get, run, workAtStart }, special) {
       if (f.type === "ref") return found[f.to]?.[value] ?? "";
       if (f.type === "flag") return value ? "Yes" : "No";
       if (f.type === "lines") return value.join("\n");
+      if (f.words) return f.words(value);
       return typeof value === "object" ? JSON.stringify(value) : value;
     };
     const fields = Object.values(k.fields);
@@ -306,6 +315,7 @@ function records({ all, get, run, workAtStart }, special) {
     const saved = await put(user, kind, row, id);
     await extra(kind).after?.({ ...row, id: saved }, context);
     await tellNew(user, kind, saved, row, old);
+    await extra(kind).always?.();
     await touched();
     return { id: saved };
   }
@@ -335,6 +345,7 @@ function records({ all, get, run, workAtStart }, special) {
     await extra(kind).beforeRemove?.(row, { user });
     await run(`update ${kind} set deleted_at = now(), version = version + 1 where id = ?`, id).catch(refusal(k));
     await asServer(() => run("delete from notices where about = ? and record_id = ?", kind, id));
+    await extra(kind).always?.();
     await touched();
     return { id };
   }
@@ -342,6 +353,7 @@ function records({ all, get, run, workAtStart }, special) {
     const row = await one(user, kind, id, { gone: true });
     if (!K.canChange(user, kind, row)) throw noAccess();
     await run(`update ${kind} set deleted_at = null, version = version + 1 where id = ?`, id).catch(refusal(K.KINDS[kind]));
+    await extra(kind).always?.();
     await touched();
     return { id };
   }
@@ -368,10 +380,10 @@ function records({ all, get, run, workAtStart }, special) {
     const context = { user, old: row, note, asked, input };
     await extra(kind).steps?.[name]?.(next, context);
     await put(user, kind, next, id);
+    if (action.reopens) await run("update approvals set void = true where kind = ? and record_id = ? and not void", kind, id);
     if (action.step) {
       await run("insert into approvals (kind, record_id, version, user_id, step, note) values (?, ?, ?, ?, ?, ?)", kind, id, row.version + 1, user.id, action.step, note);
     }
-    if (action.reopens) await run("update approvals set void = true where kind = ? and record_id = ? and not void", kind, id);
     await extra(kind).afterStep?.[name]?.(next, context);
     await tellStep(user, kind, next, action, note);
     await touched();
@@ -379,15 +391,16 @@ function records({ all, get, run, workAtStart }, special) {
   }
   async function tellStep(user, kind, row, action, note) {
     const k = K.KINDS[kind];
-    if (K.waitsIn(kind).includes(row.status)) await tell(await peopleWith(k.area, 3), "waiting", kind, row.id, row[k.title], K.label(k.fields.status.of, row.status));
-    else if (action.step || action.tell) {
+    if (K.waitsIn(kind).includes(row.status)) {
+      if (!k.queue) await tell(await peopleWith(k.area, 3), "waiting", kind, row.id, row[k.title], K.label(k.fields.status.of, row.status));
+    } else if (action.hush ? note : action.step || action.tell) {
       const people = [row.createdBy, ...[...(k.who ?? []), ...(k.told ?? [])].flatMap((name) => row[name]), k.own && row[k.own]];
       await tell(people, "decided", kind, row.id, row[k.title], [action.done ?? K.label(k.fields.status.of, row.status), note].filter(Boolean).join(": "));
     }
   }
   /* What waits for this person's approval, oldest first */
   async function waiting(user) {
-    const kinds = Object.keys(K.KINDS).filter((kind) => K.waitsIn(kind).length && K.level(user, K.KINDS[kind].area) >= 3);
+    const kinds = Object.keys(K.KINDS).filter((kind) => K.waitsIn(kind).length && !K.KINDS[kind].queue && K.level(user, K.KINDS[kind].area) >= 3);
     if (!kinds.length) return [];
     return all(`select w.*, u.name as by from (${kinds.map((kind) => `select '${kind}' as kind, id, ${snake(K.KINDS[kind].title)} as name, status, updated_at as since, created_by from ${kind}
       where deleted_at is null and status = any (string_to_array('${K.waitsIn(kind).join(",")}', ','))`).join(" union all ")}) w left join users u on u.id = w.created_by order by w.since limit 200`);

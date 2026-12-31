@@ -7,10 +7,10 @@
   const D = window.Desk;
   const C = window.Chart;
   const { $, esc, plural, dateText, whenText, timeText, dayText, groupBy, download } = window.UI;
-  const { news, meetings, events } = K.KINDS;
+  const { news, meetings } = K.KINDS;
   const can = (level) => K.level(D.app.me, "company") >= level;
-  const button = (act, words, data = {}, css = "quiet") => `<button type="button" class="btn ${css}" data-act="${act}" ${Object.entries(data).map(([name, value]) => `data-${name}="${esc(value)}"`).join(" ")}>${esc(words)}</button>`;
-  const either = (route, key, pairs) => `<div class="switch" role="group" aria-label="Show">${pairs.map(([id, name]) => `<button type="button" data-act="show-as" data-id="${id}" aria-pressed="${(route.query.get("view") ?? pairs[0][0]) === id}">${name}</button>`).join("")}</div>`;
+  const { button } = D;
+  const either = (route, pairs) => `<div class="switch" role="group" aria-label="Show">${pairs.map(([id, name]) => `<button type="button" data-act="show-as" data-id="${id}" aria-pressed="${(route.query.get("view") ?? pairs[0][0]) === id}">${name}</button>`).join("")}</div>`;
   const adder = (kind, words) => (K.canAdd(D.app.me, kind) ? button("new-record", words, { kind }, "primary") : "");
 
   /* ---- News ---- */
@@ -22,7 +22,7 @@
     <h3><a href="${D.hrefOf("news", n.id)}">${esc(n.title)}</a></h3><p class="start">${D.linked(n.body)}</p>
     <p class="foot">${n.forMe && !n.mine && n.confirm ? confirmer(n) : ""}<span>${[n.files ? plural(n.files, "file") : "", n.read ? `${plural(n.read, "person", "people")} read it` : ""].filter(Boolean).join(", ")}</span></p></div></li>`;
   const newsList = (rows) => `<ol class="bulletin">${rows.map(newsItem).join("")}</ol>`;
-  const newsWays = (route) => (can(2) ? either(route, "news", [["read", "To read"], ["list", "List"]]) : "");
+  const newsWays = (route) => (can(2) ? either(route, [["read", "To read"], ["list", "List"]]) : "");
   function newsView(route) {
     if (route.query.get("view") === "list") return D.listView(route);
     return `${D.head("News", "What everyone should know, newest first.", `${newsWays(route)}${adder("news", "Write one")}`)}${D.withData("/api/more/news", ({ rows, waiting }) => `
@@ -64,7 +64,7 @@
   const answers = (m, answer) => `<div class="switch" role="group" aria-label="Whether you come to ${esc(m.title)}">${[["yes", "I come"], ["no", "I cannot"]].map(([id, words]) => `<button type="button" data-act="attend" data-id="${m.id}" data-answer="${id}" data-name="${esc(m.title)}" aria-pressed="${answer === id}">${words}</button>`).join("")}</div>`;
   const meetingLine = (m, { withDay } = {}) => `<li class="${isOn(m) ? "on" : ""}"><time datetime="${esc(m.startAt)}"><b>${esc(timeText(m.startAt))}</b> ${esc(withDay ? withDay(m) : meetings.fields.lasts.show(m.lasts))}</time>
     <div><a href="${D.hrefOf("meetings", m.id)}">${esc(m.title)}</a><span>${esc(place(m))}${m.leadId ? `, led by ${esc(D.personName(m.leadId))}` : ""}${m.closed ? ", only for those in it" : ""}</span></div>${m.inIt ? answers(m, m.answer) : `<span class="quiet-text">${m.yes ? `${m.yes} said they come` : ""}</span>`}${joinLink(m) || "<i></i>"}</li>`;
-  const meetingWays = (route) => either(route, "meetings", [["next", "Coming up"], ["list", "All of them"]]);
+  const meetingWays = (route) => either(route, [["next", "Coming up"], ["list", "All of them"]]);
   function meetingsView(route) {
     if (route.query.get("view") === "list") return D.listView(route);
     return `${D.head("Meetings", "What comes next, and the minutes of what was.", `${meetingWays(route)}${adder("meetings", "Add a meeting")}`)}${D.withData("/api/more/meetings", ({ coming, over, done }) => {
@@ -219,10 +219,8 @@
     },
     "usual-meetings": () => say(D.send("POST", "/api/more/usual-meetings", {}), (res) => `${plural(res.added, "regular meeting")} added. Look at their day, time and people.`),
   });
-  document.addEventListener("submit", async (event) => {
-    const form = event.target.closest?.(".minutes");
-    if (!form) return;
-    event.preventDefault();
+  /* Gives the version it has now, or undefined after saying what went wrong. */
+  async function saveMinutes(form) {
     const { row: base } = D.load(`/api/records/meetings/${form.dataset.id}`).data;
     const given = { notes: form.elements.notes.value.trim(), decisions: form.elements.decisions.value.split("\n").map((line) => line.trim()).filter(Boolean) };
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -234,8 +232,23 @@
         version = res.latest.version;
         continue;
       }
-      D.app.toast(res.ok ? "Minutes saved." : res.latest ? "Someone else changed the minutes in the meantime. What you typed is still here: copy it, look at theirs in another window, then save again." : res.error);
-      return D.app.render();
+      if (res.ok) return version + 1;
+      D.app.toast(res.latest ? "Someone else changed the minutes in the meantime. What you typed is still here: copy it, look at theirs in another window, then save again." : res.error);
+      return undefined;
     }
+  }
+  document.addEventListener("submit", async (event) => {
+    const form = event.target.closest?.(".minutes");
+    if (!form) return;
+    event.preventDefault();
+    if (await saveMinutes(form)) D.app.toast("Minutes saved.");
+    D.app.render();
   });
+  /* What was typed and not saved yet goes along when the minutes are shared. */
+  D.more.meetings.beforeStep = async (row, name) => {
+    const form = $(".minutes");
+    if (name !== "share" || !form || [...form.elements].every((box) => box.value === box.defaultValue || box.type !== "textarea")) return row;
+    const version = await saveMinutes(form);
+    return version ? { ...row, version } : false;
+  };
 })();

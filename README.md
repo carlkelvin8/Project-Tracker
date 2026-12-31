@@ -29,6 +29,11 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   still open shows up at the next one. A meeting can also be only for those in it
 - **Company calendar**: meetings, holidays, who is away, milestones and launches, and if you like the checklist, campaigns
   and posts
+- **Reports**: a daily and a weekly one from everyone with a position. It starts with what the tracker knows (tasks,
+  hours, talks with clients, deals, posts), is written on one page in six boxes, and goes to the head of the department,
+  who approves it or sends it back. Heads can report for the whole department. Approved ones are added up by department,
+  day, week, month, quarter or year, without counting anything twice, with what is in the way first. Whoever has not sent
+  theirs is told, and nobody is expected to on weekends, holidays or while away
 - **Team**: departments, who holds which positions, and who answers for what, with someone who steps in for them. Each
   person's page shows everything with their name on it
 - **Rights** by position: nothing, see, change or approve, for each area of the company. Someone with several positions can

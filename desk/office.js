@@ -262,16 +262,17 @@ module.exports = (t) => {
 
   /* ---- A few minutes before a meeting. This runs as the server. ---- */
   const SOON_DUE = `m.status = 'planned' and m.deleted_at is null and m.start_at between now() and now() + interval '${SOON} minutes'`;
-  const soonDue = async () => Boolean(await get(`select 1 as here from meetings m where ${SOON_DUE} and not exists (select 1 from reminders r where r.kind = 'meetings' and r.record_id = m.id::text and r.field = 'soon' and r.day = ${DAY}) limit 1`));
-  async function remindSoon() {
-    const due = await all(`insert into reminders (kind, record_id, field, day, before) select 'meetings', m.id::text, 'soon', ${DAY}, 0 from meetings m where ${SOON_DUE} on conflict do nothing returning record_id::integer as id`);
-    for (const { id } of due) {
-      const m = await get("select title, start_at as at, place, people, array(select user_id from attendance where meeting_id = meetings.id and answer = 'no') as away from meetings where id = ?", id);
-      await t.tell(m.people.filter((person) => !m.away.includes(person)), "soon", "meetings", id, m.title, `At ${K.clockOf(m.at).slice(11)}${m.place ? `, ${m.place}` : ""}`);
-    }
-    return due.length;
-  }
+  const soon = {
+    due: async () => Boolean(await get(`select 1 as here from meetings m where ${SOON_DUE} and not exists (select 1 from reminders r where r.kind = 'meetings' and r.record_id = m.id::text and r.field = 'soon' and r.day = ${DAY}) limit 1`)),
+    work: async () => {
+      const due = await all(`insert into reminders (kind, record_id, field, day, before) select 'meetings', m.id::text, 'soon', ${DAY}, 0 from meetings m where ${SOON_DUE} on conflict do nothing returning record_id::integer as id`);
+      for (const { id } of due) {
+        const m = await get("select title, start_at as at, place, people, array(select user_id from attendance where meeting_id = meetings.id and answer = 'no') as away from meetings where id = ?", id);
+        await t.tell(m.people.filter((person) => !m.away.includes(person)), "soon", "meetings", id, m.title, `At ${K.clockOf(m.at).slice(11)}${m.place ? `, ${m.place}` : ""}`);
+      }
+    },
+  };
 
-  return { kinds, reads: { news, meetings, today, calendar, attendance }, writes: { "read-news": readNews, "remind-news": remindNews, attend, came, "usual-meetings": usual }, peopleIn, soonDue, remindSoon, everyDay };
+  return { kinds, reads: { news, meetings, today, calendar, attendance }, writes: { "read-news": readNews, "remind-news": remindNews, attend, came, "usual-meetings": usual }, peopleIn, soon, everyDay };
 };
 Object.assign(module.exports, { daysOf, planOf });

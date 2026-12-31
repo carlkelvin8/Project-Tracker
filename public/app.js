@@ -213,7 +213,7 @@
   function openNotice(n) {
     if (n.about) {
       markSeen({ about: n.about, recordId: n.recordId });
-      location.hash = D.hrefOf(n.about, n.recordId);
+      location.hash = n.recordId ? D.hrefOf(n.about, n.recordId) : `#/${D.areaOf(n.about)}`;
       return;
     }
     const task = noticeTask(n);
@@ -1517,6 +1517,7 @@
     reload: () => inTurn(load), look, take, isGated: () => Boolean(gate), openTask: (task) => openForm("task", task),
     get state() { return state; },
     get me() { return me; },
+    get rev() { return rev; },
   });
   if (location.protocol === "file:") {
     gate = "file";

@@ -12,6 +12,9 @@
        list(found)                             its own way to show it on the page of what it belongs to
        above(route)                            more between its heading and its filters
        without(data)                           names of fields that its page leaves out, because one of the above shows them
+       ownForm                                 its page has the form itself, so there is no Edit button
+       followsTasks                            its page shows what comes from tasks, so it is asked again when those change
+       beforeStep(row, name)                   before a step is taken, for what was typed on its page and not saved yet. Not taken if it gives back false
        afterStep(name)                         what to do on this side after a step was taken */
   /* and to `overview` a function each, for what belongs on the first page of the tracker. */
   const D = (window.Desk = { areas: new Map(), more: {}, actions: {}, overview: [] });
@@ -54,14 +57,17 @@
     work = n;
     return true;
   }
-  function load(url) {
+  /* `tasks`: what is there also comes from tasks and projects, so it is asked again when those change. */
+  function load(url, { tasks } = {}) {
     const had = known.get(url) ?? { work: -1 };
     known.delete(url); /* The last used goes to the end. */
     known.set(url, had);
     if (known.size > 60) known.delete(known.keys().next().value);
-    if (had.work < work && !had.busy) {
+    if ((had.work < work || (tasks && had.rev < app.rev)) && !had.busy) {
       had.busy = true;
+      const rev = app.rev;
       app.api("GET", url).then((res) => {
+        had.rev = rev;
         had.busy = false;
         if (res.status === 401) return app.reload();
         sawWork(res.work);
@@ -74,8 +80,8 @@
     return had;
   }
   const LOADING = '<div class="loading" role="status"><span class="sr-only">Loading</span><i></i><i></i><i></i><i></i></div>';
-  function withData(url, draw) {
-    const { data, error } = load(url);
+  function withData(url, draw, how) {
+    const { data, error } = load(url, how);
     if (data) return draw(data);
     return error ? `<div class="alert" role="alert"><p><b>This is not here to show.</b> ${esc(error)}</p>
       <button type="button" class="link" data-act="load-again" data-url="${esc(url)}">Try again</button></div>` : LOADING;
@@ -152,6 +158,8 @@
       `<a href="#/${area.key}/${p.key}"${p.key === page?.key ? ' aria-current="page"' : ""}>${esc(p.name ?? title(K.KINDS[p.kind].many))}</a>`).join("")}</nav>`;
   }
   const title = (words) => words[0].toUpperCase() + words.slice(1);
+  /* A button that does `act`, with what that needs to know */
+  const button = (act, words, data = {}, css = "quiet") => `<button type="button" class="btn ${css}" data-act="${act}" ${Object.entries(data).map(([name, value]) => `data-${name}="${esc(value)}"`).join(" ")}>${esc(words)}</button>`;
   const head = (heading, about, actions = "") => `<header class="page-head"><div><h1>${esc(heading)}</h1>${about ? `<p class="about">${esc(about)}</p>` : ""}</div>
     <div class="actions">${actions}</div></header>`;
   function view(route) {
@@ -336,13 +344,13 @@
           ${parent ? show(parent, row[parent.name], names) : ""}</nav>
         <article class="record"><header class="plan blueprint"><h1>${esc(rowName(k, row))}</h1>${stagesHtml(k, row)}
           ${facts.length ? `<dl class="specs facts-block">${facts.map(([f, html]) => `<div${f.type === "many" ? ' class="wide"' : ""}><dt>${esc(f.label)}</dt><dd>${html || `<span class="none">${esc(f.missing)}</span>`}</dd></div>`).join("")}</dl>` : ""}
-          <div class="actions">${row.can.change ? `<button type="button" class="btn sheet" data-act="edit-record" data-kind="${k.key}" data-id="${row.id}">Edit</button>` : ""}
+          <div class="actions">${row.can.change && !more.ownForm ? `<button type="button" class="btn sheet" data-act="edit-record" data-kind="${k.key}" data-id="${row.id}">Edit</button>` : ""}
             ${row.can.actions.filter((name) => !k.actions[name].hide).map((name) => `<button type="button" class="btn ${k.actions[name].main ? "sheet" : "outline"}" data-act="step" data-kind="${k.key}" data-id="${row.id}" data-step="${name}">${esc(k.actions[name].label)}</button>`).join("")}
             ${more.buttons?.(data) ?? ""}</div></header>
-          ${row.can.actions.some((name) => k.actions[name].level === 3) || !K.waitsIn(k.key).includes(row.status) ? "" : `<p class="alert soft">This waits for approval by someone who can approve in ${esc(k.area === "company" ? "what is for the whole company" : K.label(K.AREAS, k.area).toLowerCase())}.</p>`}
+          ${row.can.actions.some((name) => k.actions[name].level === 3) || !K.waitsIn(k.key).includes(row.status) ? "" : `<p class="alert soft">This waits for ${k.led ? `the head of the department, or for someone who can approve all ${esc(k.many)}` : `approval by someone who can approve in ${esc(k.area === "company" ? "what is for the whole company" : K.label(K.AREAS, k.area).toLowerCase())}`}.</p>`}
           ${tabs}${open ? `<div class="one-column">${partHtml(open[0], open[1], data, open[3])}</div>` : `<div class="record-body"><div>${main}</div>
           <aside>${more.side?.(data) ?? ""}${filesHtml(k, data)}${remarksHtml(k, data)}${historyHtml(k, data)}</aside></div>`}</article>`;
-    });
+    }, { tasks: D.more[k.key]?.followsTasks });
   }
   /* What has to be there before it can go on: { name, checks: [[words, whether it is there]] }. What is missing comes first. */
   const gateHtml = ({ name, checks }) => `<section class="gate"><h2>${esc(name)} <small>${checks.filter(([, ok]) => ok).length} of ${checks.length}</small></h2>
@@ -575,7 +583,7 @@
       for (const area of D.areas.values()) if (pagesOf(area).length) groups.get(area.group).push(area);
       return new Map([...groups].filter(([, areas]) => areas.length));
     },
-    routeOf, view, listView, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, gateHtml, monthView, tasksView, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
+    routeOf, view, areaOf, button, listView, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, gateHtml, monthView, tasksView, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
     letGo, setting, bring, rowInSight, namesInSight, onInput, onChange, onSubmit, drawn, showCurrent, isLate, linked, rowName, fieldOf,
   });
 })();

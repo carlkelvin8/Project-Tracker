@@ -16,7 +16,10 @@
      sealed    statuses in which it cannot be changed any more
      waits     statuses in which it waits for someone who can approve
      needs     the level it takes to add or change one, when that is not 2
-     picked    a page of its own adds these, not the usual form
+     personal  only whoever `own` names can change it, whatever others may do in its area
+     led       the field with its department. Whoever leads that one sees it and can approve it
+     picked    a page of its own adds and changes these, not the usual form
+     queue     what waits for approval has a page of its own, so it is not on the first page, and nobody is told of each
      stays     its records stay as they are when a backup is restored
      final     statuses that mean it is over
      files     false when files do not belong to it
@@ -192,7 +195,7 @@
   function clean(f, value) {
     if (isEmpty(value)) {
       if (f.required) throw new Wrong(f, `Fill in "${f.label}".`);
-      return startOf(f.type === "choice" ? f : { ...f, start: undefined });
+      return startOf(["choice", "custom"].includes(f.type) ? f : { ...f, start: undefined });
     }
     return CHECKS[f.type](f, value);
   }
@@ -204,16 +207,17 @@
   /* ---- Who may do what with a record. The database has the same rules, in migrations/. ---- */
   const level = (me, area) => me.rights?.[area] ?? 0;
   const isOwn = (me, kind, row) => Boolean(kind.own && row && row[kind.own] === me.id);
+  const leads = (me, kind, row) => Boolean(kind.led && row && me.leads?.includes(row[kind.led]));
   const helps = (me, kind, row) => isOwn(me, kind, row) || Boolean(kind.also?.some((name) => row?.[name] === me.id));
   /* Whether there is anything for them in the list at all */
   const canOpen = (me, key) => level(me, KINDS[key].area) >= 1 || Boolean(KINDS[key].own);
-  const canSee = (me, key, row) => (level(me, KINDS[key].area) >= 1 || isOwn(me, KINDS[key], row)) && (KINDS[key].sees?.(me, row) ?? true);
+  const canSee = (me, key, row) => (level(me, KINDS[key].area) >= 1 || isOwn(me, KINDS[key], row) || leads(me, KINDS[key], row)) && (KINDS[key].sees?.(me, row) ?? true);
   const needs = (kind) => kind.needs ?? 2;
   const canAdd = (me, key) => !KINDS[key].only && !KINDS[key].picked && (level(me, KINDS[key].area) >= needs(KINDS[key]) || Boolean(KINDS[key].own));
   function canChange(me, key, row) {
     const kind = KINDS[key];
     if (kind.only || kind.sealed?.includes(row.status)) return false;
-    return level(me, kind.area) >= needs(kind) || helps(me, kind, row);
+    return (!kind.personal && level(me, kind.area) >= needs(kind)) || helps(me, kind, row);
   }
   const canRemove = (me, key, row) => KINDS[key].remove !== false && canChange(me, key, row) && (level(me, KINDS[key].area) >= needs(KINDS[key]) || isOwn(me, KINDS[key], row)) && (!KINDS[key].removeWhile || KINDS[key].removeWhile.includes(row.status));
   function canAct(me, key, row, name) {
@@ -222,7 +226,8 @@
     if (!action || (action.from && !action.from.includes(row.status))) return false;
     if (action.when && !action.when(row)) return false;
     const needed = action.level ?? needs(kind);
-    return level(me, kind.area) >= needed || (needed < 3 && helps(me, kind, row)) || Boolean(action.who?.some((name) => row[name] === me.id));
+    if (needed < 3 && kind.personal) return helps(me, kind, row);
+    return level(me, kind.area) >= needed || (needed < 3 ? helps(me, kind, row) : leads(me, kind, row)) || Boolean(action.who?.some((name) => row[name] === me.id));
   }
   const actionsFor = (me, key, row) => Object.keys(KINDS[key].actions ?? {}).filter((name) => canAct(me, key, row, name));
   /* The statuses in which a record waits for someone who can approve */
@@ -239,6 +244,7 @@
     module.exports = api;
     require("./kinds/company.js");
     require("./kinds/office.js");
+    require("./kinds/reports.js");
     require("./kinds/readiness.js");
     require("./kinds/products.js");
     require("./kinds/delivery.js");

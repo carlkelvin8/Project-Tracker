@@ -81,5 +81,7 @@ module.exports = (t) => {
     };
   }
 
-  return { kinds, counts, reads: { marketing }, writes: { reuse } };
+  const measures = { posts: `select ${t.day("x.posted_at")}, x.owner_id, 1 from content x where ${posted} and x.owner_id is not null` };
+
+  return { kinds, counts, measures, reads: { marketing }, writes: { reuse } };
 };

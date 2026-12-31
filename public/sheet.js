@@ -278,7 +278,9 @@
   D.step = async (kind, row, name) => {
     const k = K.KINDS[kind];
     const action = k.actions[name];
-    const send = (values) => takeStep(kind, row, name, values);
+    const typed = await D.more[kind]?.beforeStep?.(row, name);
+    if (typed === false) return;
+    const send = (values) => takeStep(kind, typed ?? row, name, values);
     if (!action.ask && !action.words && !action.note && !action.confirm) {
       const res = await send({});
       if (res.ok) return;

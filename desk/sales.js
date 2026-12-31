@@ -156,5 +156,10 @@ module.exports = (t) => {
     };
   }
 
-  return { kinds, counts, reads: { sales }, writes: { prospects } };
+  const measures = {
+    talks: `select ${t.day("a.at")}, a.owner_id, 1 from activities a where a.deleted_at is null and a.kind <> 'note' and a.owner_id is not null`,
+    won: "select d.closed_on, d.owner_id, 1 from deals d where d.deleted_at is null and d.closed_on is not null and d.status <> 'lost' and d.owner_id is not null",
+  };
+
+  return { kinds, counts, measures, reads: { sales }, writes: { prospects } };
 };

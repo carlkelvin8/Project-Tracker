@@ -72,9 +72,11 @@ browserTest("a memo is written, approved, read, and a meeting ends in minutes an
   await fe.fill('#task-form [name="title"]', "Call the three clinics");
   await fe.click('#task-form [type="submit"]');
   await fe.waitForSelector('.part .row:has-text("Call the three clinics")');
+  /* What was typed and not saved yet goes along. */
+  await fe.fill('.minutes [name="decisions"]', "Call them this week\nSend them prices");
   await fe.click('[data-step="share"]');
   await fe.click('#step-dialog [type="submit"]');
-  await fe.waitForSelector('.words:has-text("Call them this week")');
+  await fe.waitForSelector('.words:has-text("Call them this week"):has-text("Send them prices")');
   assert.equal(await fe.locator(".minutes").count(), 0);
 
   /* The next one of the series shows what is still open. */

@@ -208,8 +208,8 @@ function open(sql, { schema = "tracker", config = {} } = {}) {
     }
   }
 
-  /* Every few minutes, while someone has the tracker open: tells people that a meeting is about to start */
-  const soon = async () => ((await read((t) => t.soonDue())) ? write((t) => t.remindSoon()) : 0);
+  /* Every few minutes, while someone has the tracker open: tells people that a meeting is about to start, or that a report is still to come */
+  const soon = async () => ((await read((t) => t.soonDue())) ? write((t) => t.doSoon()) : undefined);
 
   return { read, write, note, setup, login, changePassword, recover, daily, soon, close: () => sql.close() };
 }
@@ -262,9 +262,10 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
   }
   /* For the activity log, when no record changes. The log keeps who it was by itself: the person set below. */
   const noteAudit = (kind, id, title, what, words = "") => run("select note_audit('log', ?, ?, ?, ?, ?)", kind, String(id), title, what, words);
-  /* `rights` has a level for each area, from all the positions they have. */
+  /* `rights` has a level for each area, from all the positions they have, and `leads` the departments they are the head of. */
   const ACCOUNT = `u.id, u.name, u.email, u.role, u.must_change as "mustChange", u.rev, ${positionsOf},
-    (select coalesce(jsonb_object_agg(a.key, level_in(a.key, u.id)), '{}') from areas a) as rights`;
+    (select coalesce(jsonb_object_agg(a.key, level_in(a.key, u.id)), '{}') from areas a) as rights,
+    array(select d.id from departments d where d.head_id = u.id and d.deleted_at is null order by d.id) as leads`;
   /* Finding them also tells the database who is asking, for the log. */
   async function userOf(token) {
     if (!token) return undefined;
@@ -404,7 +405,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
   /* Those about one task or record, or all of them. Only their own pages show it. */
   async function markSeen(user, { taskId, about, recordId }) {
     const one = typeof taskId === "string" ? ["and task_id = ?", taskId]
-      : typeof about === "string" ? ["and about = ? and record_id = ?::integer", about, Number.isInteger(recordId) ? recordId : 0] : [""];
+      : typeof about === "string" ? ["and about = ? and record_id is not distinct from ?::integer", about, Number.isInteger(recordId) ? recordId : null] : [""];
     await run(`update notices set seen = true where user_id = ? and not seen ${one[0]}`, user.id, ...one.slice(1));
     ({ rev: user.rev } = await get("update users set rev = rev + 1 where id = ? returning rev", user.id));
   }
