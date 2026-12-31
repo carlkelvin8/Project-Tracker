@@ -56,7 +56,7 @@
     if (money) {
       const profit = money.over.collected.map((v, i) => v - money.over.spent[i]);
       list.push(C.overTime({ title: "Collected and spent", about: "Money that came in and went out, not what is expected", spans, format: "money", series: [{ name: "Collected", slot: 2, values: money.over.collected }, { name: "Spent", slot: 3, values: money.over.spent }], none: "No money came in or went out yet." }),
-        C.overTime({ title: "Net profit", about: "Collected, less spent", spans, format: "money", series: [{ name: "Net profit", values: profit }], none: "No money came in or went out yet." }));
+        C.overTime({ title: "Net profit", about: "Collected, less what was spent, before profit sharing", spans, format: "money", series: [{ name: "Net profit", values: profit }], none: "No money came in or went out yet." }));
     }
     if (sales) {
       list.push(C.overTime({ title: "New deals and leads", spans, series: [{ name: "New deals", values: sales.over.deals }, { name: "Qualified leads", slot: 2, values: sales.over.leads }], none: "No deal was added yet." }),
