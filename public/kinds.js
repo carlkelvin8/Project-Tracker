@@ -245,6 +245,7 @@
     require("./kinds/company.js");
     require("./kinds/office.js");
     require("./kinds/reports.js");
+    require("./kinds/goals.js");
     require("./kinds/readiness.js");
     require("./kinds/products.js");
     require("./kinds/delivery.js");

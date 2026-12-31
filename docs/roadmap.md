@@ -18,7 +18,7 @@ comes before what it needs later.
 | 8 | Cold email | Needs contacts, templates and approval | Done |
 | 9 | Announcements, meetings, calendar | Weekly meetings start on the first day | Done |
 | 10 | Daily and weekly reports | From the first week | Done |
-| 11 | Goals | Counted from the records of the steps above | |
+| 11 | Goals | Counted from the records of the steps above | Done |
 | 12 | Projects: ownership, plans, risks, dependencies | Before new client work is taken on | |
 | 13 | Quality and releases | Before anything goes to production | |
 | 14 | Support, agreements, access to production | Once there are clients | |

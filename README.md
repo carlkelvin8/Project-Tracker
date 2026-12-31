@@ -34,6 +34,9 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   who approves it or sends it back. Heads can report for the whole department. Approved ones are added up by department,
   day, week, month, quarter or year, without counting anything twice, with what is in the way first. Whoever has not sent
   theirs is told, and nobody is expected to on weekends, holidays or while away
+- **Goals** for a year or a quarter, each with a target, a deadline and someone who answers for it. The tracker counts what
+  it can (deals, clients, posts, emails, tasks finished on time, milestones), and the rest is noted along the way. Each is
+  shown against how much of its time is gone. Goals in pesos are seen by those who set goals, finance, and whoever answers
 - **Team**: departments, who holds which positions, and who answers for what, with someone who steps in for them. Each
   person's page shows everything with their name on it
 - **Rights** by position: nothing, see, change or approve, for each area of the company. Someone with several positions can

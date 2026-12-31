@@ -13,6 +13,7 @@ async function sample(t, kind, more = {}, seen = []) {
     if (f.type === "choice") row[f.name] = f.start ?? f.of[0][0];
     else if (f.type === "many") row[f.name] = f.of.map(([key]) => key);
     else if (f.type === "custom") row[f.name] = f.sample ?? f.start ?? null;
+    else if (f.sample !== undefined) row[f.name] = f.sample;
     else if (f.type === "ref") row[f.name] = seen.includes(f.to) || f.to === kind ? null : await sample(t, f.to, {}, [...seen, kind]);
     else row[f.name] = f.type === "email" ? `a${(count += 1)}@sample.test` : VALUES[f.type];
   }

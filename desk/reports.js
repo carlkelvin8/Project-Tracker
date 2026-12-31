@@ -68,10 +68,8 @@ module.exports = (t) => {
 
   /* ---- What the tracker knows about someone's day or week ---- */
   const isTheirs = "t.deleted_at is null and lower(t.owner) = lower(u.name)";
-  /* The day a task was finished, for the last time */
-  const FINISHED = `select t.id, ${t.day("max(l.at::timestamptz)")} as day from tasks t join log l on l.task_id = t.id and l.field = 'status' and l.new = 'done' where t.status = 'done' and t.deleted_at is null group by t.id`;
   const measures = {
-    tasks: `select f.day, u.id, 1 from (${FINISHED}) f join tasks t on t.id = f.id join users u on ${isTheirs}`,
+    tasks: `select f.day, u.id, 1 from (${t.finished}) f join tasks t on t.id = f.id join users u on ${isTheirs}`,
     minutes: "select x.day::date, x.user_id, x.minutes from times x",
   };
   const count = async (person, from, to) => Object.fromEntries((await t.asServer(() => all(`select name, sum(value)::float8 as value from (${Object.entries(t.measures).map(([name, sql]) => `select '${name}' as name, * from (${sql}) as x (day, person, value)`).join(" union all ")}) as e
@@ -82,7 +80,7 @@ module.exports = (t) => {
     const line = (row) => `${row.title}${row.project ? ` (${row.project})` : ""}`.slice(0, 300);
     return t.asServer(async () => {
       const own = (what, order, more = "") => all(`select t.title, p.name as project, t.status, t.due from tasks t ${seen} join users u on u.id = ? and ${isTheirs} ${more} where ${what} order by ${order} limit 100`, person);
-      const done = await all(`select t.title, p.name as project from (${FINISHED}) f join tasks t on t.id = f.id ${seen} join users u on u.id = ? and ${isTheirs} where f.day between ?::date and ?::date order by f.day, t.title limit 100`, person, from, to);
+      const done = await all(`select t.title, p.name as project from (${t.finished}) f join tasks t on t.id = f.id ${seen} join users u on u.id = ? and ${isTheirs} where f.day between ?::date and ?::date order by f.day, t.title limit 100`, person, from, to);
       const open = await own("t.status <> 'done'", "t.due = '', t.due, t.title");
       const blocked = await all("select title, blocker from readiness where owner_id = ? and status = 'blocked' and deleted_at is null order by id limit 20", person);
       const today = K.today();

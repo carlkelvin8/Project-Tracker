@@ -9,11 +9,12 @@
      aroundRestore            before a backup is restored; gives back what to do after, so that nothing starts that should not
    `everyDay` runs once a day, and `soon` every few minutes while someone has the tracker open: { due: whether there is something to do, work }.
    Under `measures` it says what the tracker can count for one person: by name, a query for (day, person, value).
+   Under `gauges` it has what goals and the dashboard count for the company: by the names in K.GAUGES, (from, to) => a number.
    Under `counts` it says what can be counted from its records: see desk/period.js. `reads` and `writes` have what else the page asks for, at /api/more/ and their name: (user, input) => an answer. */
 "use strict";
 const { records } = require("./records.js");
 
-const MODULES = [require("./period.js"), require("./organization.js"), require("./reminders.js"), require("./office.js"), require("./reports.js"), require("./readiness.js"), require("./products.js"), require("./sales.js"), require("./marketing.js"), require("./email.js")];
+const MODULES = [require("./period.js"), require("./organization.js"), require("./reminders.js"), require("./office.js"), require("./reports.js"), require("./readiness.js"), require("./products.js"), require("./sales.js"), require("./marketing.js"), require("./email.js"), require("./goals.js")];
 /* Tables that are not kinds of records, for backups. The first list comes back when a backup is restored in the app;
    the second stays as it is, like accounts, so that nobody gets back a right that was taken away. */
 const EXTRA = ["moves", "remarks", "approvals", "receipts", "attendance"];
@@ -25,16 +26,18 @@ function desk(t) {
   t.writes = {};
   t.counts = {};
   t.measures = {};
+  t.gauges = {};
   const daily = [];
   const often = [];
   Object.assign(t, records(t, special));
   for (const module of MODULES) {
-    const { kinds = {}, reads = {}, writes = {}, counts = {}, measures = {}, everyDay, soon, ...more } = module(t);
+    const { kinds = {}, reads = {}, writes = {}, counts = {}, measures = {}, gauges = {}, everyDay, soon, ...more } = module(t);
     Object.assign(special, kinds);
     Object.assign(t.reads, reads);
     Object.assign(t.writes, writes);
     for (const [area, list] of Object.entries(counts)) for (const [name, sql] of Object.entries(list)) t.counts[name] = { area, sql };
     Object.assign(t.measures, measures);
+    Object.assign(t.gauges, gauges);
     Object.assign(t, more);
     if (everyDay) daily.push(everyDay);
     if (soon) often.push(soon);

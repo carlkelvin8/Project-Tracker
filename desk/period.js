@@ -13,6 +13,8 @@ module.exports = (t) => {
   const periodOf = (asked) => P.span(asked.get("by"), S.validDate(asked.get("at")) || K.today());
   /* The day of a moment, in the Philippines */
   const day = (column) => `(${column} at time zone '${K.ZONE}')::date`;
+  /* Each task that is finished, with the day it last was */
+  const finished = `select t.id, ${day("max(l.at::timestamptz)")} as day from tasks t join log l on l.task_id = t.id and l.field = 'status' and l.new = 'done' where t.status = 'done' and t.deleted_at is null group by t.id`;
 
   /* The rows behind these names, as far as this person can see them */
   function rows(user, names) {
@@ -43,5 +45,5 @@ module.exports = (t) => {
     delete row.key;
     return row;
   }
-  return { periodOf, day, counted, split, total };
+  return { periodOf, day, finished, counted, split, total };
 };
