@@ -1,6 +1,8 @@
 # Project Tracker
 
-Track projects, tasks and due dates, in the look of the IzipCore website.
+Track projects, tasks and due dates, in the look of the IzipCore website, and run the company around them: sales,
+marketing, email, products, delivery, quality, support, money and an assistant. What was built, how it was tested and what
+is still missing is in [the implementation report](docs/report.md).
 
 - **Overview**: what is overdue, what is due in 7 days, and how far along each project is
 - **Board** for each project: To do, In progress, Review, Done. Drag cards, or use the status menu on each one
@@ -114,9 +116,9 @@ It runs on [Vercel](https://vercel.com), and keeps its data in [Supabase](https:
      for sending email, and it can be added later
    - `ANTHROPIC_API_KEY`: optional, for the [assistant](#assistant) to write with AI. It can be added later
 3. **Deploy**, then open the address Vercel gives you. Enter the setup code, and you have the first admin account (ten
-   wrong codes, or passwords, from one place mean a 15 minute wait). Add
-   everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in. If you
-   have a [starter file](#a-starter-file), load it under **Settings**.
+   wrong codes, or passwords, from one place mean a 15 minute wait). Add everyone else under **People**. Each person gets a
+   temporary password and chooses their own when they sign in. If you have a [starter file](#a-starter-file), load it under
+   **Settings**.
 
 After this, every push to `main` deploys by itself. The tables are made, and later brought up to date, by the tracker.
 

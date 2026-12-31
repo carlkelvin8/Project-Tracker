@@ -26,7 +26,7 @@ comes before what it needs later.
 | 16 | Profit sharing | Needs finance and projects | Done |
 | 17 | Executive dashboard | Needs all of the above | Done |
 | 18 | Assistant | Reads all of the above | Done |
-| 19 | Full test run, security review, report | | |
+| 19 | Full test run, security review, [report](report.md) | What is there before it goes live | Done. Deploying waits for approval |
 
 ## Decisions that hold for every step
 
