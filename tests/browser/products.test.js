@@ -1,4 +1,5 @@
 const { browserTest, until, assert } = require("./help.js");
+const NEXT = new Date().getUTCFullYear() + 1;
 
 browserTest("a product from an idea to the roadmap: tabs, what it still needs, its launch list", async ({ p, setup, join }) => {
   await setup();
@@ -8,7 +9,7 @@ browserTest("a product from an idea to the roadmap: tabs, what it still needs, i
   await p.click(".blank [data-act=new-record]");
   await p.fill("#record-form .name", "Booking");
   await p.fill("#record-form [name=rank]", "1");
-  await p.fill("#record-form [name=launchOn]", "2027-05-14");
+  await p.fill("#record-form [name=launchOn]", `${NEXT}-05-14`);
   await p.click("#record-form [type=submit]");
   await p.click("#toast button");
   await p.waitForSelector(".record h1:has-text('Booking')");
@@ -21,7 +22,7 @@ browserTest("a product from an idea to the roadmap: tabs, what it still needs, i
   await tab("Milestones");
   await p.click(".part [data-act=new-record]");
   await p.fill("#record-form .name", "First version");
-  await p.fill("#record-form [name=due]", "2027-02-26");
+  await p.fill("#record-form [name=due]", `${NEXT}-02-26`);
   await p.click("#record-form [type=submit]");
   await p.waitForSelector(".part tbody tr:has-text('First version')");
   await tab("Backlog");
@@ -43,10 +44,10 @@ browserTest("a product from an idea to the roadmap: tabs, what it still needs, i
 
   await p.click('nav a:has-text("Products")');
   await p.click('.sub a:has-text("Roadmap")');
-  await p.waitForSelector("h1:has-text('Roadmap 2027')"); /* The year in which the next thing is planned */
-  await p.click("[data-act=roadmap-year][data-id='2028']");
-  await p.waitForSelector("h1:has-text('Roadmap 2028')");
-  await p.click("[data-act=roadmap-year][data-id='2027']");
+  await p.waitForSelector(`h1:has-text('Roadmap ${NEXT}')`); /* The year in which the next thing is planned */
+  await p.click(`[data-act=roadmap-year][data-id='${NEXT + 1}']`);
+  await p.waitForSelector(`h1:has-text('Roadmap ${NEXT + 1}')`);
+  await p.click(`[data-act=roadmap-year][data-id='${NEXT}']`);
   await p.waitForSelector(".roadmap td[data-label=Q1]:has-text('First version')");
   assert.match(await p.textContent(".roadmap td[data-label=Q2]"), /Launch/);
   assert.match(await p.textContent(".roadmap tbody th"), /1 of 1 in the first version done/);

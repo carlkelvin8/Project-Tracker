@@ -859,6 +859,7 @@
     putLine(place);
     document.title = `${count ? `(${count}) ` : ""}${current.view === "overview" ? "Overview" : ($("h1", main)?.textContent ?? current.area.name)} | IzipCore Project Tracker`;
     putBack();
+    D.showCurrent(main);
   }
 
   /* ---- Dialogs ---- */

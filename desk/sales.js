@@ -1,0 +1,147 @@
+/* The pipeline: what happens around a deal, prospects from a spreadsheet, and how sales are going. */
+"use strict";
+const crypto = require("node:crypto");
+const K = require("../public/kinds.js");
+const S = require("../public/store.js");
+const { Refused } = require("../refused.js");
+const { noAccess } = require("./records.js");
+
+module.exports = (t) => {
+  const { all, get, run } = t;
+  const worth = (d = "t") => `(coalesce(${d}.value, 0) + 12 * coalesce(${d}.monthly, 0))`;
+  const nextDay = async () => S.addDays(K.today(), await t.setting("followUp"));
+  const bump = "version = version + 1, updated_at = now()";
+  const nameOf = async (table, id) => (id ? (await get(`select name from ${table} where id = ?`, id))?.name : undefined) ?? "";
+
+  const kinds = {
+    companies: {
+      before: async (row, { old }) => {
+        const same = await get("select id, name from companies where lower(name) = lower(?) and deleted_at is null and id <> ? limit 1", row.name, old?.id ?? 0);
+        if (same) throw new Refused(409, `${same.name} is already here. If this is another branch, add its place to the name.`, { field: "name" });
+      },
+    },
+    contacts: {
+      after: (row) => (row.main && row.companyId ? run(`update contacts set main = false, ${bump} where company_id = ? and id <> ? and main`, row.companyId, row.id) : undefined),
+    },
+    deals: {
+      columns: [`${worth()} as worth`, "(select m.rank from companies c join markets m on m.id = c.market_id where c.id = t.company_id) as rank"],
+      before: async (row, { old }) => {
+        const contact = row.contactId && row.contactId !== old?.contactId && (await get("select company_id as company from contacts where id = ?", row.contactId));
+        if (contact?.company && contact.company !== row.companyId) throw new Refused(400, "That contact is at another business.", { field: "contactId" });
+        if (!old && !row.nextOn) row.nextOn = await nextDay();
+      },
+      steps: {
+        win: async (row) => Object.assign(row, { closedOn: K.today(), nextOn: null, nextStep: "", lostWhy: "" }),
+        lose: async (row) => Object.assign(row, { closedOn: K.today(), nextOn: null, nextStep: "" }),
+        reopen: async (row) => Object.assign(row, { closedOn: null, lostWhy: "", nextOn: await nextDay() }),
+        /* The project gets the tasks every new client starts with, a day apart. */
+        onboard: async (row, { user, asked }) => {
+          if (!asked.project || row.projectId) return;
+          row.projectId = crypto.randomUUID();
+          const owner = await nameOf("users", row.ownerId);
+          const tasks = (await t.setting("onboarding")).map((title, i) => ({ type: "task", row: { id: crypto.randomUUID(), projectId: row.projectId, title: title.slice(0, 200), owner, due: S.addDays(K.today(), i + 1), pos: (i + 1) * 1024, source: `deals:${row.id}` } }));
+          const client = await nameOf("companies", row.companyId);
+          await t.asServer(() => t.change(user, [{ type: "project", row: { id: row.projectId, name: asked.project, client } }, ...tasks]));
+        },
+      },
+      afterStep: { win: (row) => run(`update companies set status = 'client', ${bump} where id = ? and status <> 'client'`, row.companyId) },
+    },
+    activities: {
+      /* What a deal says about itself goes along, and it is followed up on again some days later. */
+      before: async (row) => {
+        if (row.dealId) {
+          const deal = await get('select company_id as "companyId", contact_id as "contactId" from deals where id = ?', row.dealId);
+          row.companyId = deal.companyId;
+          row.contactId ??= deal.contactId;
+        } else if (row.contactId) row.companyId ??= (await get("select company_id as id from contacts where id = ?", row.contactId)).id;
+        if (row.dealId) row.nextOn ??= await nextDay();
+        else Object.assign(row, { nextOn: null, nextStep: "" });
+        if (!row.companyId && !row.contactId) throw new Refused(400, "Say which business, contact or deal it was about.", { field: "companyId" });
+      },
+      after: async (row, { old }) => {
+        if (old || !row.dealId) return;
+        await run(`update deals set next_on = ?::date, next_step = ?, ${bump} where id = ? and status = any (string_to_array('${K.OPEN_STAGES.join(",")}', ','))`,
+          row.nextOn, row.nextStep, row.dealId);
+      },
+    },
+  };
+
+  /* ---- Prospects from a spreadsheet ---- */
+  const MOST = 200;
+  const COLUMNS = { company: 160, market: 80, city: 80, website: 1000, phone: 60, contact: 120, role: 80, email: 200, origin: 200 };
+  async function prospects(user, { rows, deals, origin }) {
+    if (!K.canAdd(user, "companies")) throw noAccess();
+    if (!Array.isArray(rows) || !rows.length || rows.length > MOST) throw new Refused(400, `Send 1 to ${MOST} rows at a time.`);
+    const done = { added: 0, contacts: 0, deals: 0, problems: [] };
+    const markets = new Map((await all("select id, lower(name) as name from markets where deleted_at is null")).map((m) => [m.name, m.id]));
+    const companies = new Map((await all("select id, lower(name) as name from companies where deleted_at is null")).map((c) => [c.name, c.id]));
+    const emails = new Set((await all("select lower(email) as email from contacts where email <> '' and deleted_at is null")).map((c) => c.email));
+    const next = await nextDay();
+    for (const [i, given] of rows.entries()) {
+      const row = Object.fromEntries(Object.entries(COLUMNS).map(([name, max]) => [name, String(given?.[name] ?? "").trim().slice(0, max)]));
+      const problem = (words) => done.problems.push({ row: i, words });
+      if (!row.company) { problem("No name of a business"); continue; }
+      if (row.website && !/^https?:/i.test(row.website)) row.website = `https://${row.website}`;
+      if (row.website && !S.validLink(row.website)) { problem(`"${row.website}" is not a web address, so it was left out`); row.website = ""; }
+      if (row.email && !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(row.email)) { problem(`"${row.email}" is not an email address, so it was left out`); row.email = ""; }
+      const known = companies.get(row.company.toLowerCase());
+      let marketId = markets.get(row.market.toLowerCase()) ?? null;
+      if (row.market && !marketId) markets.set(row.market.toLowerCase(), (marketId = await t.put(user, "markets", { ...K.newRow("markets"), name: row.market })));
+      const from = row.origin || String(origin ?? "").trim().slice(0, 200);
+      const companyId = known ?? (await t.put(user, "companies", { ...K.newRow("companies"), name: row.company, marketId, city: row.city, website: row.website, phone: row.phone, email: row.contact ? "" : row.email, origin: from, ownerId: user.id }));
+      if (known) problem("Already here");
+      else {
+        companies.set(row.company.toLowerCase(), companyId);
+        done.added++;
+      }
+      let contactId = null;
+      if (row.contact && !(row.email && emails.has(row.email.toLowerCase()))) {
+        contactId = await t.put(user, "contacts", { ...K.newRow("contacts"), name: row.contact, companyId, role: row.role, email: row.email, phone: row.phone, main: !known, origin: from });
+        if (row.email) emails.add(row.email.toLowerCase());
+        done.contacts++;
+      }
+      if (deals && !known) {
+        await t.put(user, "deals", { ...K.newRow("deals"), title: String(deals).trim().slice(0, 160) || "First offer", companyId, contactId, ownerId: user.id, nextOn: next });
+        done.deals++;
+      }
+    }
+    await t.touched();
+    return done;
+  }
+
+  /* ---- How sales are going ---- */
+  async function sales(user, asked) {
+    if (K.level(user, "sales") < 1) throw noAccess();
+    const { all: spans } = t.periodOf(asked);
+    const [before, now] = spans.slice(-2);
+    const within = `between '${now.from}'::date and '${now.to}'::date`;
+    const LINE = K.KINDS.deals.stages;
+    const line = LINE.join(",");
+    const closed = "d.deleted_at is null and d.closed_on is not null";
+    const over = await t.over(spans, `
+      select ${t.day("created_at")}, 'added', 1 from deals where deleted_at is null
+      union all select ${t.day("min(at)")}, 'qualified', 1 from moves where kind = 'deals' and now = any (string_to_array('${LINE.slice(1).join(",")}', ',')) group by record_id
+      union all select ${t.day("at")}, 'meetings', 1 from activities where kind in ('meeting', 'demo') and deleted_at is null and at <= now()
+      union all select d.closed_on, case when d.status = 'lost' then 'lost' else 'won' end, 1 from deals d where ${closed}
+      union all select d.closed_on, 'once', d.value from deals d where ${closed} and d.status <> 'lost' and d.value is not null
+      union all select d.closed_on, 'yearly', 12 * d.monthly from deals d where ${closed} and d.status <> 'lost' and d.monthly is not null
+      union all select d.closed_on, 'days', d.closed_on - ${t.day("d.created_at")} from deals d where ${closed} and d.status <> 'lost'`);
+    const none = spans.map(() => 0);
+    const by = async (name, from) => all(`select ${name} as name, count(*)::integer as added, (count(*) filter (where d.status in ('won', 'onboarding', 'done')))::integer as won,
+      coalesce(sum(${worth("d")}) filter (where d.status in ('won', 'onboarding', 'done')), 0)::float8 as worth from deals d ${from} where d.deleted_at is null and ${t.day("d.created_at")} ${within} group by 1 order by 4 desc, 2 desc limit 12`);
+    return {
+      before, now, over: Object.fromEntries(["added", "qualified", "meetings", "won", "lost", "once", "yearly", "days"].map((name) => [name, over[name] ?? none])),
+      /* Of the deals added in this time, how far each has come */
+      funnel: await all(`select far, count(*)::integer as n from (select max(array_position(string_to_array('${line}', ','), m.now)) as far from moves m join deals d on d.id = m.record_id and d.deleted_at is null
+        where m.kind = 'deals' and ${t.day("d.created_at")} ${within} group by m.record_id) as x where far is not null group by far`),
+      open: await all(`select status, count(*)::integer as n, sum(${worth("d")})::float8 as worth, sum(${worth("d")} * coalesce(d.chance, (?::jsonb->>d.status)::integer) / 100.0)::float8 as likely
+        from deals d where d.deleted_at is null and d.status = any (string_to_array('${K.OPEN_STAGES.join(",")}', ',')) group by status`, JSON.stringify(K.CHANCE)),
+      sources: await by("d.source", ""), markets: await by("coalesce(k.name, '')", "join companies c on c.id = d.company_id left join markets k on k.id = c.market_id"),
+      people: await by("coalesce(u.name, '')", "left join users u on u.id = d.owner_id"),
+      lost: await all(`select lost_why as name, count(*)::integer as n from deals d where ${closed} and d.status = 'lost' and d.closed_on ${within} group by 1 order by 2 desc`),
+      talks: await all(`select coalesce(u.name, '') as name, a.kind, count(*)::integer as n from activities a left join users u on u.id = a.owner_id where a.deleted_at is null and ${t.day("a.at")} ${within} group by 1, 2`),
+    };
+  }
+
+  return { kinds, reads: { sales }, writes: { prospects } };
+};

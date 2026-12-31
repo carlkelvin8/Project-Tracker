@@ -30,6 +30,9 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Products**: the portfolio by priority, each from an idea through market research, customer validation and an approval to
   development and launch. With its research, backlog, first version, milestones, prices and launch list, and a roadmap by
   quarter. It says what is missing before a product can be approved or launched
+- **Sales**: businesses and contacts by market, a pipeline from the first prospect to onboarding, who has to be followed up
+  with on which day, and everything that was said. A won deal starts its project with the onboarding tasks. Prospects can
+  come from a spreadsheet, and results are shown by day, week, month, quarter or year
 - **Settings** for the whole company, on one page. Whoever can approve in an area can change what is about it
 - **Activity log**: every change to the company's records, sign-ins and rights: by whom, when, from what, to what
 - **Search** in everything you may see, with Ctrl K, or Command K on a Mac
@@ -175,6 +178,7 @@ do this, so keep it safe.
 | `public/ui.js` | Small things that every part of the page uses |
 | `public/desk.js`, `public/sheet.js` | Lists, boards, pages and forms for any kind of record |
 | `public/areas/` | What is special about an area: its pages, and what is not a plain list |
+| `public/period.js`, `public/chart.js` | Days, weeks, months, quarters and years, and the charts over them |
 | `public/theme.js` | Light or dark, set before the page is drawn |
 | `public/sw.js`, `public/manifest.webmanifest` | Installing, and notifications outside the page |
 | `public/styles.css`, `public/desk.css` | The theme; its colors are at the top of the first |

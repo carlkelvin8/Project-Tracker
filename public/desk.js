@@ -9,6 +9,7 @@
        top(data), sections(data), side(data)   more to show on its page
        buttons(data), partTools(data)          more buttons on its page, or next to its list on the page of what it belongs to
        tools(route)                            more buttons above its list
+       list(found)                             its own way to show it on the page of what it belongs to
        above(route)                            more between its heading and its filters */
   /* and to `overview` a function each, for what belongs on the first page of the tracker. */
   const D = (window.Desk = { areas: new Map(), more: {}, actions: {}, overview: [] });
@@ -121,7 +122,7 @@
       case "money": return esc(K.peso(value));
       case "percent": return `${value}%`;
       case "number": return esc(value.toLocaleString());
-      case "flag": return value ? "Yes" : "No";
+      case "flag": return esc(value ? (f.yes ?? "Yes") : (f.no ?? "No"));
       case "link": return `<a href="${esc(value)}" target="_blank" rel="noopener noreferrer">${esc(new URL(value).hostname)}</a>`;
       case "email": return `<a href="mailto:${esc(value)}">${esc(value)}</a>`;
       case "phone": return `<a href="tel:${esc(value.replace(/[^\d+]/g, ""))}">${esc(value)}</a>`;
@@ -135,7 +136,8 @@
 
   /* ---- The pages of an area, one of which is open ---- */
   function subnav({ area, page }) {
-    const pages = pagesOf(area);
+    /* One that is reached from a button on another page shows up only while it is open. */
+    const pages = pagesOf(area).filter((p) => !p.aside || p === page);
     if (pages.length < 2) return "";
     return `<nav class="sub" data-scroll="sub" aria-label="${esc(area.name)}">${pages.map((p) =>
       `<a href="#/${area.key}/${p.key}"${p.key === page?.key ? ' aria-current="page"' : ""}>${esc(p.name ?? title(K.KINDS[p.kind].many))}</a>`).join("")}</nav>`;
@@ -162,7 +164,7 @@
   function filterBox(k, f, query, names) {
     const value = query.get(f.name) ?? "";
     const pairs = {
-      choice: () => (f.name === "status" && k.final && !k.showFinal ? [["", "Open"], ["any", "Any"], ...f.of] : [["", "Any"], ...f.of]),
+      choice: () => (f.name === "status" && k.final && !k.showFinal ? [["", "Open"], ["any", "Any"], ...f.of] : [["", "Any"], ...f.of.map(([key, name]) => [key || "none", name])]),
       many: () => [["", "Any"], ...f.of],
       person: () => [["", "Anyone"], ["none", "No one"], [app.me.id, "Me"], ...app.state.people.filter((p) => p.active && p.id !== app.me.id).map((p) => [p.id, p.name])],
       project: () => [["", "Any"], ...app.state.projects.map((p) => [p.id, p.name])],
@@ -218,7 +220,7 @@
     const td = (f, row) => {
       if (f.name === k.title) return `<th scope="row"><a href="${hrefOf(k.key, row.id)}">${esc(rowName(k, row))}</a></th>`;
       const html = k.inline && f.name === "status" && row.can.change ? inlineStatus(k, f, row) : show(f, row[f.name], names, k, row);
-      return `<td${NUMBERS.includes(f.type) ? ' class="num"' : ""}${html ? "" : ' data-none=""'} data-label="${esc(f.label)}">${html || (f.missing ? `<span class="quiet-text">${esc(f.missing)}</span>` : "")}</td>`;
+      return `<td${NUMBERS.includes(f.type) ? ' class="num"' : ["person", "date", "moment"].includes(f.type) ? ' class="keep"' : ""}${html ? "" : ' data-none=""'} data-label="${esc(f.label)}">${html || (f.missing ? `<span class="quiet-text">${esc(f.missing)}</span>` : "")}</td>`;
     };
     return `<div class="sheet-box" tabindex="0" role="region" aria-label="${esc(title(k.many))}" data-scroll="${k.key}"><table class="list"><thead><tr>${shown.map(th).join("")}</tr></thead>
       <tbody>${rows.map((row) => `<tr>${shown.map((f) => td(f, row)).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -236,12 +238,13 @@
   /* To where a person may bring it, as [status, the step that does it]. A field without steps can go anywhere. */
   function waysOf(k, row) {
     const f = k.fields[k.board ?? "status"];
-    if (!f.flow) return row.can.change ? f.of.map(([key]) => [key]).filter(([key]) => key !== row[f.name] && !f.locked?.includes(key)) : [];
-    return row.can.actions.filter((name) => k.actions[name].to && k.actions[name].to !== row.status).map((name) => [k.actions[name].to, name]);
+    const steps = row.can.actions.filter((name) => k.actions[name].to && k.actions[name].to !== row.status).map((name) => [k.actions[name].to, name]);
+    if (f.flow || f.locked?.includes(row[f.name])) return steps;
+    return [...(row.can.change ? f.of.map(([key]) => [key]).filter(([key]) => key !== row[f.name] && !f.locked?.includes(key)) : []), ...steps];
   }
   function boardHtml(k, { rows, names, total }) {
     const f = k.fields[k.board];
-    const sums = k.boardSum && k.fields[k.boardSum];
+    const sums = k.boardSum && fieldOf(k, k.boardSum);
     return `${total > rows.length ? `<p class="hint after">Only the first ${rows.length} of ${total.toLocaleString()} are on the board. Use the filters to see the others.</p>` : ""}
       <div class="board wide" data-scroll="${k.key}" style="--n:${f.of.length}">${f.of.map(([key, name]) => {
         const here = rows.filter((row) => row[k.board] === key);
@@ -273,15 +276,18 @@
     }
   }
   /* A row that the page shows now, from whichever answer it is in */
-  function rowInSight(kind, id) {
+  function inSight(kind, id) {
     for (const { data } of [...known.values()].reverse()) {
-      if (data?.row && data.kind === kind && data.row.id === id) return data.row;
-      const lists = [data, ...Object.values(data?.parts ?? {})].filter((list) => list?.kind === kind && list.rows);
-      const row = lists.flatMap((list) => list.rows).find((r) => r.id === id);
-      if (row) return row;
+      if (data?.row && data.kind === kind && data.row.id === id) return data;
+      for (const list of [data, ...Object.values(data?.parts ?? {})].filter((l) => l?.kind === kind && l.rows)) {
+        const row = list.rows.find((r) => r.id === id);
+        if (row) return { row, names: list.names };
+      }
     }
     return undefined;
   }
+  const rowInSight = (kind, id) => inSight(kind, id)?.row;
+  const namesInSight = (kind, id) => inSight(kind, id)?.names ?? {};
 
   /* ---- One record: a sheet with its facts in the title block, then what belongs to it ---- */
   function stagesHtml(k, row) {
@@ -290,7 +296,7 @@
     const at = line.indexOf(row.status);
     if (at < 0) return "";
     const ways = new Map(waysOf(k, row));
-    return `<div class="stage-line" style="--n:${line.length}" role="group" aria-label="${esc(f.label)}: ${esc(K.label(f.of, row.status))}, ${at + 1} of ${line.length}">
+    return `<div class="stage-line${line.length > 9 ? " long" : ""}" style="--n:${line.length}" role="group" aria-label="${esc(f.label)}: ${esc(K.label(f.of, row.status))}, ${at + 1} of ${line.length}">
       ${line.map((key, i) => `<button type="button" class="${i < at ? "past" : i === at ? "now" : ""}" ${ways.has(key) ? `data-act="bring" data-kind="${k.key}" data-id="${row.id}" data-to="${key}"` : "disabled"}><span>${esc(K.label(f.of, key))}</span></button>`).join("")}</div>`;
   }
   function recordView(route) {
@@ -304,7 +310,7 @@
       const parent = Object.values(k.fields).find((f) => f.parent && row[f.name]);
       const texts = (k.tabs ?? []).flatMap(([, list]) => list).filter((name) => !k.facts?.includes(name)).map((name) => k.fields[name]).filter((f) => !K.isEmpty(row[f.name]) && !f.hide);
       const prose = texts.filter((f) => ["long", "lines", "custom"].includes(f.type));
-      const small = texts.filter((f) => !prose.includes(f) && row[f.name] !== false);
+      const small = texts.filter((f) => !prose.includes(f) && (row[f.name] !== false || f.no));
       /* With `tabbed`, what belongs to it is behind tabs, with room for the tables. */
       const parts = (k.parts ?? []).filter(([part]) => data.parts[part] && !k.partsElsewhere?.includes(part));
       const open = k.tabbed && parts.find(([part]) => part === route.query.get("part"));
@@ -338,7 +344,7 @@
     const name = K.KINDS[data.kind].title;
     return `<section class="part"><div class="head"><h2>${esc(title(k.many))} ${found.total ? `<small>${found.total}</small>` : ""}</h2>
       <div class="actions">${D.more[part]?.partTools?.(data) ?? ""}${found.can.add ? `<button type="button" class="btn quiet" data-act="new-record" data-kind="${part}" data-preset="${esc(preset)}" data-names="${esc(JSON.stringify({ [data.kind]: { [data.row.id]: data.row[name] } }))}">Add ${article(k.one)}</button>` : ""}</div></div>
-      ${found.rows.length ? tableHtml(k, found, { columns: k.partColumns ?? k.columns, without: by }) : `<p class="blank thin">${esc(k.partEmpty ?? `No ${k.many} yet.`)}</p>`}</section>`;
+      ${found.rows.length ? (D.more[part]?.list?.(found, data) ?? tableHtml(k, found, { columns: k.partColumns ?? k.columns, without: by })) : `<p class="blank thin">${esc(k.partEmpty ?? `No ${k.many} yet.`)}</p>`}</section>`;
   }
   /* What has to be done about it is a task on a project's board, so that people have one list of their work. */
   function tasksHtml(k, row) {
@@ -511,10 +517,22 @@
     if (box) window.UI.mentions(box, $("#remark-names", main), () => activeNames().filter((name) => name !== app.me.name));
   }
 
+  /* On a phone, the open tab of a row of tabs can be past the edge. */
+  function showCurrent(main) {
+    for (const row of main.querySelectorAll(".sub")) {
+      const [here, box] = [$("[aria-current]", row)?.getBoundingClientRect(), row.getBoundingClientRect()];
+      if (here && (here.left < box.left || here.right > box.right)) row.scrollLeft += here.left - box.left - 40;
+    }
+  }
+
   D.overview.push(waitingHtml);
   Object.assign(D, {
     overviewHtml: () => D.overview.map((part) => part()).join(""),
-    start: (own) => (app = D.app = own),
+    start: (own) => {
+      app = D.app = own;
+      /* A day some days from now, as many as a setting says */
+      app.inDays = (key) => S.addDays(K.today(), setting(key));
+    },
     /* The groups in the menu, with a link for each area that has something for this person */
     menu: () => {
       const groups = new Map(GROUPS.map((name) => [name, []]));
@@ -522,6 +540,6 @@
       return new Map([...groups].filter(([, areas]) => areas.length));
     },
     routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, gateHtml, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
-    setting, bring, rowInSight, onInput, onChange, onSubmit, drawn, isLate, linked, rowName, fieldOf,
+    setting, bring, rowInSight, namesInSight, onInput, onChange, onSubmit, drawn, showCurrent, isLate, linked, rowName, fieldOf,
   });
 })();

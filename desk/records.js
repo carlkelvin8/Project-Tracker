@@ -282,6 +282,12 @@ function records({ all, get, run, workAtStart }, special) {
       throw old && k.sealed?.includes(old.status) ? new Refused(409, k.sealedWords ?? `This ${k.one} is ${K.label(k.fields.status.of, old.status).toLowerCase()}, so it cannot be changed.`) : noAccess();
     }
     const row = cleaned(k, input, old);
+    for (const f of Object.values(k.fields)) {
+      const was = old ? old[f.name] : f.start;
+      if (f.locked && row[f.name] !== was && [row[f.name], was].some((value) => f.locked.includes(value))) {
+        throw new Refused(409, `"${K.label(f.of, f.locked.includes(was) ? was : row[f.name])}" takes a step of its own. Use its button.`, { field: f.name });
+      }
+    }
     /* Without a right to the area, a record can only be their own. */
     if (k.own && K.level(user, k.area) < 2) row[k.own] = old ? old[k.own] : user.id;
     else if (k.own && !row[k.own]) row[k.own] = user.id;

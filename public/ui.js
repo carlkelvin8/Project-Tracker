@@ -149,5 +149,27 @@
     });
   }
 
-  window.UI = { $, esc, plural, options, listed, dateText, whenText, sizeText, commentHtml, csv, download, remember, picker, mentions };
+  /* A table from a spreadsheet, as rows of words. It may be separated by commas, semicolons or tabs. */
+  function parseCsv(text) {
+    const words = text.replace(/^\uFEFF/, "");
+    const first = words.split(/\r?\n/, 1)[0];
+    const by = [",", ";", "\t"].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+    const rows = [[""]];
+    let quoted = false;
+    for (let i = 0; i < words.length; i++) {
+      const c = words[i];
+      const row = rows.at(-1);
+      if (quoted) {
+        if (c !== '"') row[row.length - 1] += c;
+        else if (words[i + 1] === '"') row[row.length - 1] += words[(i += 1)];
+        else quoted = false;
+      } else if (c === '"') quoted = true;
+      else if (c === by) row.push("");
+      else if (c === "\n") rows.push([""]);
+      else if (c !== "\r") row[row.length - 1] += c;
+    }
+    return rows.map((row) => row.map((cell) => cell.trim())).filter((row) => row.some(Boolean));
+  }
+
+  window.UI = { $, esc, plural, options, listed, dateText, whenText, sizeText, commentHtml, csv, parseCsv, download, remember, picker, mentions };
 })();

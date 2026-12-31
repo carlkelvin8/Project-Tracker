@@ -12,6 +12,7 @@
      waits     statuses in which it waits for someone who can approve
      final     statuses that mean it is over
      parts     other kinds that belong to it, as [kind, field that points here, sort]. With `tabbed`, each has a tab on its page
+   A choice with `locked` options reaches those, and leaves them, only through steps; the others can be chosen freely.
    A field with `tell` lets the person in it know. `remind` has how many days before its date to do so, like [7, 0]. */
 (function (root) {
   "use strict";
@@ -209,5 +210,6 @@
     require("./kinds/readiness.js");
     require("./kinds/products.js");
     require("./kinds/delivery.js");
+    require("./kinds/sales.js");
   } else root.Kinds = api;
 })(this);

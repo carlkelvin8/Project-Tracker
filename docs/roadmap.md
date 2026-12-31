@@ -13,7 +13,7 @@ comes before what it needs later.
 | 3 | Organization: positions, rights, departments, activity log | Rights have to exist before there is anything to protect | Done |
 | 4 | Readiness checklist | Needed before the first day | Done |
 | 5 | Products | Sales, marketing, quality and finance refer to them | Done |
-| 6 | Sales | The first prospects are written to in January | |
+| 6 | Sales | The first prospects are written to in January | Done |
 | 7 | Marketing | Its results are counted from sales | |
 | 8 | Cold email | Needs contacts, templates and approval | |
 | 9 | Announcements, meetings, calendar | Weekly meetings start on the first day | |

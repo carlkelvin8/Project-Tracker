@@ -30,7 +30,7 @@
       case "percent": return input("text", value, 'inputmode="decimal" ');
       case "money": return input("text", K.isEmpty(value) ? "" : K.peso(value), 'inputmode="decimal" placeholder="₱0" ');
       case "choice": return inPills(f) ? `<div class="picks">${f.of.map(([key, name]) => pill("radio", f, key, name, key === value)).join("")}</div>`
-        : `<select ${attrs}>${f.required && K.isEmpty(value) ? '<option value="">Choose</option>' : ""}${options(f.of, value)}</select>`;
+        : `<select ${attrs}>${f.required && K.isEmpty(value) ? '<option value="">Choose</option>' : ""}${options(f.of.filter(([key]) => !f.locked?.includes(key)), value)}</select>`;
       case "flag": return `<div class="picks">${pill("radio", f, "yes", f.yes ?? "Yes", value)}${pill("radio", f, "no", f.no ?? "No", !value)}</div>`;
       case "many": return `<div class="picks many">${f.of.map(([key, name]) => pill("checkbox", f, key, name, value.includes(key))).join("")}</div>`;
       case "people": return `<div class="picks many">${people(value).map((p) => pill("checkbox", f, p.id, p.name, value.includes(p.id))).join("")}</div>`;
@@ -163,7 +163,7 @@
     const base = { ...K.newRow(kind), ...(row ? row : { ...(k.start?.(D.app) ?? {}), ...preset }) };
     const usable = (name) => {
       const f = k.fields[name];
-      return !f.flow && !f.set && !(f.hidden?.(D.app.me, base) ?? false);
+      return !f.flow && !f.set && !f.locked?.includes(base[name]) && !(f.hidden?.(D.app.me, base) ?? false);
     };
     const facts = (k.facts ?? []).filter((name) => name !== k.title && usable(name)).map((name) => k.fields[name]);
     const tabs = (k.tabs ?? []).map(([name, list]) => [name, list.filter(usable).map((n) => k.fields[n])]).filter(([, list]) => list.length);
@@ -286,7 +286,7 @@
     const fields = Object.entries(action.ask ?? {}).map(([key, f]) => ({ ...f, name: key }));
     D.ask({
       heading: action.label, name: D.rowName(k, row), words: typeof action.confirm === "function" ? action.confirm(row) : action.confirm, fields, button: action.label, send,
-      base: Object.fromEntries(fields.map((f) => [f.name, row[f.name] ?? f.start])),
+      base: Object.fromEntries(fields.map((f) => [f.name, row[f.name] || (typeof f.start === "function" ? f.start(row) : f.start)])),
       note: action.words ? { label: action.words, required: true } : action.note && { label: action.note },
     });
   };

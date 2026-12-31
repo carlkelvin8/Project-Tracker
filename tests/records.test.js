@@ -15,8 +15,8 @@ test("every kind is described well enough to be used", () => {
   const areas = K.AREAS.map(([key]) => key);
   for (const [key, k] of Object.entries(K.KINDS)) {
     assert.ok(areas.includes(k.area) && k.one && k.many && k.fields[k.title], key);
-    const named = [k.title, ...(k.facts ?? []), ...(k.tabs ?? []).flatMap(([, names]) => names), ...(k.columns ?? []), ...(k.filters ?? []), ...(k.search ?? []), ...(k.who ?? []), k.own, k.dates]
-      .filter((name) => name && !["createdAt", "updatedAt", ...(k.extra ?? [])].includes(name));
+    const named = [k.title, ...(k.facts ?? []), ...(k.tabs ?? []).flatMap(([, names]) => names), ...(k.columns ?? []), ...(k.filters ?? []), ...(k.search ?? []), ...(k.who ?? []), k.own, k.dates, ...(k.card ?? []), ...(k.partColumns ?? []), ...(k.factsMore ?? []), k.board, k.boardSum, (k.sort ?? "id").replace("-", "")].filter((name) => name !== "id")
+      .filter((name) => name && !["createdAt", "updatedAt", ...Object.keys(k.columnsMore ?? {})].includes(name));
     for (const name of named) assert.ok(k.fields[name], `${key} has no field ${name}`);
     for (const f of Object.values(k.fields)) if (f.type === "ref") assert.ok(K.KINDS[f.to], `${key}.${f.name}`);
     for (const [part, by] of k.parts ?? []) assert.ok(K.KINDS[part]?.fields[by], `${key} has no part ${part}.${by}`);
@@ -36,33 +36,30 @@ test("for every kind and position, the database allows what the rules say, and n
   const people = (await db.read((x) => x.users())).filter((p) => p.name.startsWith("Person"));
   const ids = {};
   for (const kind of Object.keys(K.KINDS)) ids[kind] = await db.write((x) => sample(x, kind));
-  const allowed = async (work) => {
-    try {
-      return Boolean(await work());
-    } catch (error) {
-      if (error.code === "42501" || error.status === 403) return false;
-      throw error;
-    }
-  };
   let checks = 0;
   for (const person of people) {
     const me = await db.read((x) => x.userAgain(person));
-    for (const [kind, k] of Object.entries(K.KINDS)) {
-      const level = K.level(me, k.area);
-      const own = Boolean(k.own);
-      /* Straight to the database, past every check of the server's */
-      const direct = (text, ...values) => allowed(() => db.write(async (x) => {
-        await x.become(me);
-        return (await x.all(text, ...values)).length;
-      }));
-      const where = `${me.name}, ${kind}`;
-      assert.equal(await direct(`select 1 from ${kind} where id = ?`, ids[kind]), level >= 1, `${where}: see`);
-      const changed = await direct(`update ${kind} set updated_at = now() where id = ? returning id`, ids[kind]);
-      assert.equal(changed, level >= 2 && !k.fixed, `${where}: change`);
-      assert.equal(await direct(`delete from ${kind} where id = ? returning id`, ids[kind]), false, `${where}: delete`);
-      assert.deepEqual([K.canOpen(me, kind), K.canAdd(me, kind)], [level >= 1 || own, !k.only && (level >= 2 || own)], where);
-      checks += 3;
-    }
+    /* Straight to the database, past every check of the server's */
+    await db.write(async (x) => {
+      await x.become(me);
+      for (const [kind, k] of Object.entries(K.KINDS)) {
+        const level = K.level(me, k.area);
+        const own = Boolean(k.own);
+        const where = `${me.name}, ${kind}`;
+        assert.equal((await x.all(`select 1 from ${kind} where id = ?`, ids[kind])).length, level >= 1 ? 1 : 0, `${where}: see`);
+        assert.equal((await x.all(`update ${kind} set updated_at = now() where id = ? returning id`, ids[kind])).length, level >= 2 && !k.fixed ? 1 : 0, `${where}: change`);
+        assert.deepEqual([K.canOpen(me, kind), K.canAdd(me, kind)], [level >= 1 || own, !k.only && (level >= 2 || own)], where);
+        checks += 2;
+      }
+    });
+  }
+  /* Nothing is ever deleted for good by a person, whoever it is. */
+  const ceo = people.find((p) => p.name === "Personceo");
+  for (const kind of Object.keys(K.KINDS)) {
+    await assert.rejects(db.write(async (x) => {
+      await x.become(ceo);
+      await x.run(`delete from ${kind} where id = ?`, ids[kind]);
+    }), { code: "42501" }, kind);
   }
   assert.ok(checks > 60);
 });
