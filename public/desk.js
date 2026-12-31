@@ -10,7 +10,8 @@
        buttons(data), partTools(data)          more buttons on its page, or next to its list on the page of what it belongs to
        tools(route)                            more buttons above its list
        list(found)                             its own way to show it on the page of what it belongs to
-       above(route)                            more between its heading and its filters */
+       above(route)                            more between its heading and its filters
+       afterStep(name)                         what to do on this side after a step was taken */
   /* and to `overview` a function each, for what belongs on the first page of the tracker. */
   const D = (window.Desk = { areas: new Map(), more: {}, actions: {}, overview: [] });
   let app;
@@ -305,10 +306,10 @@
     return withData(`/api/records/${k.key}/${id}`, (data) => {
       const { row, names } = data;
       const more = D.more[k.key] ?? {};
-      const facts = [...(k.facts ?? []), ...(k.factsMore ?? [])].map((name) => fieldOf(k, name)).filter((f) => f.name !== k.title && !(f.name === "status" && k.stages?.includes(row.status)))
+      const facts = [...(k.facts ?? []), ...(k.factsMore ?? [])].map((name) => fieldOf(k, name)).filter((f) => f.name !== k.title && !f.hide && (!f.when || f.when(row)) && !(f.name === "status" && k.stages?.includes(row.status)))
         .map((f) => [f, show(f, row[f.name], names, k, row)]).filter(([f, html]) => html || f.missing);
       const parent = Object.values(k.fields).find((f) => f.parent && row[f.name]);
-      const texts = (k.tabs ?? []).flatMap(([, list]) => list).filter((name) => !k.facts?.includes(name)).map((name) => k.fields[name]).filter((f) => !K.isEmpty(row[f.name]) && !f.hide);
+      const texts = (k.tabs ?? []).flatMap(([, list]) => list).filter((name) => ![k.facts, k.factsMore].some((list) => list?.includes(name))).map((name) => k.fields[name]).filter((f) => !K.isEmpty(row[f.name]) && !f.hide);
       const prose = texts.filter((f) => ["long", "lines", "custom"].includes(f.type));
       const small = texts.filter((f) => !prose.includes(f) && (row[f.name] !== false || f.no));
       /* With `tabbed`, what belongs to it is behind tabs, with room for the tables. */
@@ -335,9 +336,9 @@
           <aside>${more.side?.(data) ?? ""}${filesHtml(k, data)}${remarksHtml(k, data)}${historyHtml(k, data)}</aside></div>`}</article>`;
     });
   }
-  /* What has to be there before it can go on: { name, checks: [[words, whether it is there]] } */
+  /* What has to be there before it can go on: { name, checks: [[words, whether it is there]] }. What is missing comes first. */
   const gateHtml = ({ name, checks }) => `<section class="gate"><h2>${esc(name)} <small>${checks.filter(([, ok]) => ok).length} of ${checks.length}</small></h2>
-    <ul>${checks.map(([words, ok]) => `<li class="${ok ? "ok" : ""}">${esc(words)}<span class="sr-only">, ${ok ? "done" : "not yet"}</span></li>`).join("")}</ul></section>`;
+    <ul>${[...checks].sort((a, b) => a[1] - b[1]).map(([words, ok]) => `<li class="${ok ? "ok" : ""}">${esc(words)}<span class="sr-only">, ${ok ? "done" : "not yet"}</span></li>`).join("")}</ul></section>`;
   function partHtml(part, by, data, heading) {
     const k = K.KINDS[part];
     const found = data.parts[part];
@@ -376,6 +377,7 @@
   }
   const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
   function filesHtml(k, { row, files }) {
+    if (k.files === false) return "";
     const can = row.can.change || k.anyoneFiles;
     if (!files.length && !can) return "";
     return `<section><div class="head"><h2>${esc(k.filesName ?? "Files")}</h2>${can ? `<button type="button" class="btn quiet" data-act="add-record-files" data-kind="${k.key}" data-id="${row.id}">Add files</button>` : ""}</div>

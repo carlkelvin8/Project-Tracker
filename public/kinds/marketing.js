@@ -5,12 +5,6 @@
   const { text, long, person, date, moment, choice, many, link, number, money, lines, ref } = K.fields;
   const CHANNELS = [["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["instagram", "Instagram"], ["email", "Cold email"], ["website", "Website"]];
   const aim = (label) => number(label, { min: 1, max: 100000 });
-  const approval = (to, back) => ({
-    ask: { label: "Ask for approval", from: back, to: "waiting", main: true, note: "What the approver should know" },
-    approve: { label: "Approve", from: ["waiting"], to, level: 3, step: "Approved", another: true, main: true },
-    back: { label: "Send back", from: ["waiting"], to: back.at(-1), level: 3, step: "Sent back", words: "What should change" },
-    change: { label: "Change it", from: [to], to: back.at(-1), reopens: true, confirm: "It needs approval again after this." },
-  });
 
   K.add({
     campaigns: {
@@ -31,7 +25,7 @@
       parts: [["content", "campaignId", "postAt"], ["deals", "campaignId", "-id"]], stages: ["draft", "waiting", "approved", "done"],
       empty: "A campaign is a few weeks of posts and emails with one message. What it brings in is counted from the deals.",
       actions: {
-        ...approval("approved", ["draft"]),
+        ...K.approval("approved", ["draft"]),
         finish: { label: "Finish it", from: ["approved"], to: "done", main: true, note: "What you would do the same way again, and what not" },
         stop: { label: "Stop it", from: ["approved"], to: "stopped", tell: true, words: "Why it is stopped" },
       },
@@ -57,7 +51,7 @@
       parts: [["content", "fromId", "-id", "Made from this"]], filesName: "Pictures and videos", empty: "Ideas for posts. Each is made, approved, posted on its day, and then counted.",
       actions: {
         start: { label: "Start making it", from: ["idea"], to: "writing", main: true },
-        ...approval("approved", ["idea", "writing"]),
+        ...K.approval("approved", ["idea", "writing"]),
         post: { label: "It is posted", from: ["approved"], to: "posted", main: true, ask: { postedAt: moment("Posted on", { required: true, start: () => new Date().toISOString() }), link: link("Link to it", { wide: "full", placeholder: "https://" }) } },
         count: { label: "Enter its numbers", from: ["posted"], main: true, done: "Numbers saved", ask: { reach: number("People who saw it"), reactions: number("Reactions"), comments: number("Comments"), shares: number("Shares"), clicks: number("Clicks") }, confirm: "As the channel shows them now. You can enter them again later." },
         drop: { label: "Drop", from: ["idea", "writing", "waiting", "approved"], to: "dropped" },
@@ -76,7 +70,7 @@
       facts: ["startOn", "endOn", "ownerId", "status"], tabs: [["What it should achieve", ["goal"]], ["What will be done", ["steps"]], ["What it should bring", ["aimPosts", "aimInquiries", "aimLeads", "aimMeetings", "aimWon"]]],
       columns: ["title", "startOn", "endOn", "ownerId", "status"], filters: ["status", "ownerId"], sort: "-startOn", stages: ["draft", "waiting", "approved", "done"], tasks: true,
       empty: "What marketing does in a week, a month or a quarter, and what it should bring in.",
-      actions: { ...approval("approved", ["draft"]), finish: { label: "Finish it", from: ["approved"], to: "done", main: true, note: "What you learned" }, drop: { label: "Drop", from: ["draft", "waiting", "approved"], to: "dropped" } },
+      actions: { ...K.approval("approved", ["draft"]), finish: { label: "Finish it", from: ["approved"], to: "done", main: true, note: "What you learned" }, drop: { label: "Drop", from: ["draft", "waiting", "approved"], to: "dropped" } },
     },
   });
   K.CHANNELS = CHANNELS;

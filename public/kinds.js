@@ -10,8 +10,15 @@
      actions   steps from one status to the next. A field with `flow` changes only through these
      sealed    statuses in which it cannot be changed any more
      waits     statuses in which it waits for someone who can approve
+     needs     the level it takes to add or change one, when that is not 2
+     picked    a page of its own adds these, not the usual form
+     stays     its records stay as they are when a backup is restored
      final     statuses that mean it is over
+     files     false when files do not belong to it
+     most      how many of them show on the page of what they belong to, when that is not 100
      parts     other kinds that belong to it, as [kind, field that points here, sort, name]. With `tabbed`, each has a tab on its page
+   A field with `when` matters only when that says so, with `hide` it shows only in the form, and with `secret` nobody sees what is typed.
+   A longer text can have `inserts`: words to put in, as [word, what it is]. A choice with `pills` shows all it has at once.
    A choice with `locked` options reaches those, and leaves them, only through steps; the others can be chosen freely.
    A field with `tell` lets the person in it know. `remind` has how many days before its date to do so, like [7, 0]. */
 (function (root) {
@@ -58,6 +65,13 @@
     }
     for (const [key, f] of Object.entries(settings)) SETTINGS[key] = Object.assign(f, { name: key });
   }
+  /* The steps of what someone else has to approve: into `to`, or back to where it was. `from` has the states in which one can ask. */
+  const approval = (to, from, { approve = "Approve", done } = {}) => ({
+    ask: { label: "Ask for approval", from, to: "waiting", main: true, note: "What the approver should know" },
+    approve: { label: approve, from: ["waiting"], to, level: 3, step: "Approved", done, another: true, main: true },
+    back: { label: "Send back", from: ["waiting"], to: from.at(-1), level: 3, step: "Sent back", words: "What should change" },
+    change: { label: "Change it", from: [to], to: from.at(-1), reopens: true, confirm: "It needs approval again after this." },
+  });
 
   /* The company's days begin and end in the Philippines, wherever the server or a browser is. */
   const ZONE = "Asia/Manila";
@@ -184,11 +198,12 @@
   const isOwn = (me, kind, row) => Boolean(kind.own && row && row[kind.own] === me.id);
   /* Whether there is anything for them in the list at all */
   const canOpen = (me, key) => level(me, KINDS[key].area) >= 1 || Boolean(KINDS[key].own);
-  const canAdd = (me, key) => !KINDS[key].only && (level(me, KINDS[key].area) >= 2 || Boolean(KINDS[key].own));
+  const needs = (kind) => kind.needs ?? 2;
+  const canAdd = (me, key) => !KINDS[key].only && !KINDS[key].picked && (level(me, KINDS[key].area) >= needs(KINDS[key]) || Boolean(KINDS[key].own));
   function canChange(me, key, row) {
     const kind = KINDS[key];
     if (kind.only || kind.sealed?.includes(row.status)) return false;
-    return level(me, kind.area) >= 2 || isOwn(me, kind, row);
+    return level(me, kind.area) >= needs(kind) || isOwn(me, kind, row);
   }
   const canRemove = (me, key, row) => KINDS[key].remove !== false && canChange(me, key, row) && (!KINDS[key].removeWhile || KINDS[key].removeWhile.includes(row.status));
   function canAct(me, key, row, name) {
@@ -196,7 +211,7 @@
     const action = kind.actions?.[name];
     if (!action || (action.from && !action.from.includes(row.status))) return false;
     if (action.when && !action.when(row)) return false;
-    const needed = action.level ?? 2;
+    const needed = action.level ?? needs(kind);
     return level(me, kind.area) >= needed || (needed < 3 && isOwn(me, kind, row)) || Boolean(action.who?.some((name) => row[name] === me.id));
   }
   const actionsFor = (me, key, row) => Object.keys(KINDS[key].actions ?? {}).filter((name) => canAct(me, key, row, name));
@@ -207,7 +222,7 @@
   const canSet = (me, key) => me.role === "admin" || level(me, SETTINGS[key].area) >= 3;
 
   const api = {
-    AREAS, LEVELS, KINDS, SETTINGS, ZONE, add, fields: { text, long, person, people, project, date, moment, money, number, percent, flag, link, email, phone, lines, choice, many, ref },
+    AREAS, LEVELS, KINDS, SETTINGS, ZONE, add, approval, fields: { text, long, person, people, project, date, moment, money, number, percent, flag, link, email, phone, lines, choice, many, ref },
     Wrong, clean, newRow, pointers, isEmpty, peso, parseMoney, dayOf, today, clockOf, momentAt, level, isOwn, canOpen, canAdd, canChange, canRemove, canAct, actionsFor, waitsIn, canSet, label: S.label,
   };
   if (typeof module === "object" && module.exports) {
@@ -218,5 +233,6 @@
     require("./kinds/delivery.js");
     require("./kinds/sales.js");
     require("./kinds/marketing.js");
+    require("./kinds/email.js");
   } else root.Kinds = api;
 })(this);

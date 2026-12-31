@@ -34,11 +34,11 @@
     contacts: {
       area: "sales", one: "contact", many: "contacts", title: "name",
       fields: {
-        name: text("Name", { required: true, max: 120, placeholder: "Name of the person" }), companyId: ref("Business", "companies", { parent: true }), role: text("Position", { max: 80, placeholder: "Like owner or office manager" }),
+        name: text("Name", { required: true, max: 120, placeholder: "Name of the person" }), companyId: ref("Business", "companies", { parent: true }), role: text("Position", { max: 80, placeholder: "Like owner or office manager" }), callName: text("How to address them", { max: 80, placeholder: "Like Dr. Santos" }),
         email: email("Email"), phone: phone("Phone"), main: flag("Main contact"), noEmail: flag("Asked for no emails"),
         origin: text("Where the details come from", { max: 200, wide: "full", placeholder: "Like their website, or a card from an event" }), about: long("Notes"),
       },
-      facts: ["companyId", "role", "email", "phone", "main", "noEmail"], tabs: [["Notes", ["about"]], ["Where the details come from", ["origin"]]],
+      facts: ["companyId", "role", "callName", "email", "phone", "main", "noEmail"], tabs: [["Notes", ["about"]], ["Where the details come from", ["origin"]]],
       columns: ["name", "companyId", "role", "email", "phone", "main"], partColumns: ["name", "role", "email", "phone", "main"], filters: ["companyId", "noEmail"], sort: "name", search: ["name", "email", "role"], parts: [["activities", "contactId", "-at"]],
       empty: "The people you talk to at each business.",
     },

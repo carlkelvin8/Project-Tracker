@@ -6,6 +6,7 @@ const http = require("node:http");
 const { chromium } = require("playwright");
 const { createApp } = require("../../server.js");
 const { freshDatabase } = require("../help/database.js");
+const { fakeMail } = require("../help/mail.js");
 
 /* Waits until `read` gives `want`, or anything truthy without one. */
 async function until(read, want) {
@@ -21,7 +22,8 @@ async function until(read, want) {
 function browserTest(name, steps) {
   test(name, { timeout: 60000 }, async (t) => {
     const { db, look } = freshDatabase();
-    const server = http.createServer(createApp({ db, setupCode: "abc" }).handler);
+    const { mail, outbox } = fakeMail();
+    const server = http.createServer(createApp({ db, setupCode: "abc", mail }).handler);
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
     const url = `http://127.0.0.1:${server.address().port}/`;
     const browser = await chromium.launch();
@@ -69,7 +71,7 @@ function browserTest(name, steps) {
       await q.waitForSelector("body:not(.gated) main h1");
       return q;
     };
-    await steps({ p, page, url, setup, join, db, look });
+    await steps({ p, page, url, setup, join, db, look, mail, outbox });
     assert.deepEqual(errors, []);
   });
 }

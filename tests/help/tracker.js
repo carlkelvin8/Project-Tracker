@@ -4,10 +4,13 @@ const http = require("node:http");
 const S = require("../../public/store.js");
 const { createApp } = require("../../server.js");
 const { freshDatabase } = require("./database.js");
+const { fakeMail } = require("./mail.js");
 
 async function start(t) {
-  const { db, drop, look, nextDay } = freshDatabase();
-  const server = http.createServer(createApp({ db, setupCode: "code" }).handler);
+  const { db, drop, look, nextDay, config } = freshDatabase();
+  const { mail, outbox } = fakeMail();
+  const { handler, sending } = createApp({ db, setupCode: "code", mail });
+  const server = http.createServer(handler);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(async () => {
     await new Promise((done) => {
@@ -44,7 +47,7 @@ async function start(t) {
   };
   const idOf = async (name) => (await admin("GET", "/api/state")).data.people.find((p) => p.name === name).id;
   const give = async (name, ...positions) => assert.equal((await admin("POST", `/api/people/${await idOf(name)}/positions`, { positions })).status, 200);
-  return { client, admin, join, give, idOf, db, look, nextDay };
+  return { client, admin, join, give, idOf, db, look, nextDay, config, outbox, mail, sending, base };
 }
 /* Does what the page does: change the state it has, and send the difference. */
 async function save(call, change, extra = {}) {

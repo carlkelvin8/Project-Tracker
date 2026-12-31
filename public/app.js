@@ -1512,7 +1512,7 @@
   });
   D.start({
     api, toast, render, sending, sendFile, taskRow, isAdmin,
-    reload: () => inTurn(load), take, isGated: () => Boolean(gate), openTask: (task) => openForm("task", task),
+    reload: () => inTurn(load), look, take, isGated: () => Boolean(gate), openTask: (task) => openForm("task", task),
     get state() { return state; },
     get me() { return me; },
   });

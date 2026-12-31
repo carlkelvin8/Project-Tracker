@@ -206,7 +206,7 @@ function records({ all, get, run, workAtStart }, special) {
     const k = K.KINDS[kind];
     const parts = {};
     for (const [part, by, sort] of k.parts ?? []) {
-      if (K.canOpen(user, part)) parts[part] = await list(user, part, new Map([[by, id], ["sort", sort ?? ""]]), 100);
+      if (K.canOpen(user, part)) parts[part] = await list(user, part, new Map([[by, id], ["sort", sort ?? ""]]), K.KINDS[part].most ?? 100);
     }
     const history = await historyOf(kind, id);
     return {
@@ -424,6 +424,7 @@ function records({ all, get, run, workAtStart }, special) {
   async function openForFiles(user, kind, id) {
     const row = await one(user, kind, id);
     const k = K.KINDS[kind];
+    if (k.files === false) throw new Refused(400, `Files do not belong to ${/^[aeiou]/i.test(k.one) ? "an" : "a"} ${k.one}.`);
     if (!K.canChange(user, kind, row) && !k.filesWhile?.(user, row)) throw k.sealed?.includes(row.status) ? new Refused(409, `This ${k.one} cannot be changed any more, and neither can its files.`) : noAccess();
   }
 

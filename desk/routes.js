@@ -5,7 +5,7 @@ const K = require("../public/kinds.js");
 const { Refused } = require("../refused.js");
 
 /* Gives the answer, or undefined when there is nothing at this address. */
-async function answer({ db, route, url, input, allowed }) {
+async function answer({ db, route, url, input, allowed, sending }) {
   /* Everything runs as the person who asks. The answer says which version of the records it is from. */
   const as = (kind, work) => db[kind](async (t) => {
     const user = await allowed(t);
@@ -62,6 +62,8 @@ async function answer({ db, route, url, input, allowed }) {
     };
     return more[1] === "GET" ? read((t, user) => from(t.reads)(user, asked)) : write((t, user, data) => from(t.writes)(user, data));
   }
+  const mailbox = /^POST \/api\/mailboxes\/(\d{1,9})\/try$/.exec(route);
+  if (mailbox) return sending.tryOut(allowed, Number(mailbox[1]));
   if (route === "GET /api/settings") return read((t, user) => t.settings(user));
   if (route === "POST /api/settings") return write((t, user, data) => t.saveSetting(user, data));
   if (route === "GET /api/organization") return read((t) => t.organization());

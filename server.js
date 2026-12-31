@@ -9,6 +9,7 @@ const { pipeline } = require("node:stream/promises");
 const { Refused, SESSION_DAYS } = require("./db.js");
 const { pack, unpack, packPiece, nameFor } = require("./backups.js");
 const { answer } = require("./desk/routes.js");
+const sendingWith = require("./desk/sending.js");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -75,8 +76,10 @@ async function sendParts(res, headers, parts) {
   }
 }
 
-/* `hosted`: behind Vercel, which puts the visitor's address in a header, and lets nobody else set it. */
-function createApp({ db, setupCode, hosted = false }) {
+/* `hosted`: behind Vercel, which puts the visitor's address in a header, and lets nobody else set it.
+   `mail`: what talks to mail servers. Tests bring one that sends nothing. */
+function createApp({ db, setupCode, hosted = false, mail = require("./mail.js") }) {
+  const sending = sendingWith({ db, mail });
   const placeOf = (req) => (hosted ? req.headers["x-forwarded-for"]?.split(",")[0].trim() : req.socket.remoteAddress);
 
   async function* piecesOf(fileId) {
@@ -134,6 +137,21 @@ function createApp({ db, setupCode, hosted = false }) {
 
     /* Called once a day by Vercel. Anyone can call it, and it does nothing when it is not due. */
     if (route === "GET /api/daily") return send(res, 200, { made: await db.daily() });
+    /* Called by Vercel on working days, and by open pages every few minutes: sends the emails that were approved and are due. */
+    if (route === "GET /api/send") return send(res, 200, { sent: await sending.due() });
+    /* The link at the end of an email. Mail programs look at links by themselves, so only the button on that page stops the emails.
+       The button that some of them show sends a POST right away. */
+    const stop = /^(GET|POST) \/api\/stop\/([\w-]{1,80})$/.exec(route);
+    if (stop?.[1] === "GET") {
+      res.writeHead(302, { Location: `/stop.html?${stop[2]}`, "Cache-Control": "no-store" });
+      return res.end();
+    }
+    if (stop) {
+      await body(req);
+      const address = await db.write((t) => t.stopEmails(stop[2]));
+      if (!address) throw new Refused(404, "This link is not whole. Answer the email with the word stop, and we take you off the list ourselves.");
+      return send(res, 200, { address });
+    }
 
     /* ---- Before choosing their own password ---- */
     if (route === "GET /api/state") {
@@ -271,7 +289,7 @@ function createApp({ db, setupCode, hosted = false }) {
       const data = await body(req);
       return data.length ? parse(data) : {};
     };
-    const found = await answer({ db, route, url, allowed, input });
+    const found = await answer({ db, route, url, allowed, input, sending });
     if (!found) throw new Refused(404, "There is nothing here.");
     return send(res, 200, found);
   }
@@ -305,7 +323,7 @@ function createApp({ db, setupCode, hosted = false }) {
       else send(res, 500, { error: "Something went wrong on the server. Try again." });
     }
   }
-  return { handler };
+  return { handler, sending };
 }
 
 module.exports = { createApp };

@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const K = typeof require === "function" ? require("../kinds.js") : root.Kinds;
-  const { text, long, person, date, choice, flag, ref } = K.fields;
+  const { text, long, person, date, choice, flag, link, ref } = K.fields;
 
   K.add({
     departments: {
@@ -25,6 +25,9 @@
       empty: "Write down who answers for what, and who steps in when they are away.",
     },
   }, {
+    companyName: text("Name of the company", { area: "company", max: 120, start: "IzipCore AI Solutions", about: "As it is on emails, invoices and reports to clients." }),
+    companyAddress: text("Postal address of the company", { area: "company", max: 300, wide: "full", start: "", about: "At the end of every email to people who do not know you yet. The rules of many countries ask for it." }),
+    companySite: link("Website of the company", { area: "company", start: "https://izipcore.com" }),
     another: flag("Someone else has to approve", { area: "company", start: true, about: "Nobody approves what they added or sent themselves. Turn this off only while one person holds all the positions that approve." }),
   });
 })(this);

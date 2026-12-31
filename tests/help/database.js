@@ -37,7 +37,9 @@ test.after(() => sql?.close());
 function freshDatabase() {
   sql ??= process.env.TEST_DATABASE_URL ? connect(process.env.TEST_DATABASE_URL) : inProcess();
   const schema = `test_${process.pid}_${(count += 1)}`;
-  const db = open({ ...sql, close: () => {} }, { schema });
+  /* A working morning in Manila, whenever the tests run */
+  const config = { site: "https://tracker.test", secret: "only for tests, long enough to use", clock: () => Date.parse("2027-01-05T02:00:00Z") };
+  const db = open({ ...sql, close: () => {} }, { schema, config });
   const drop = () => sql.transaction("begin", ({ exec }) => exec(`drop schema if exists ${schema} cascade`));
   /* For a test that has to look at the tables, or break them */
   const look = (text, values) => sql.transaction("begin", async ({ query, exec }) => {
@@ -50,7 +52,7 @@ function freshDatabase() {
     await look("delete from backups where kind = 'auto'");
     return db.daily();
   };
-  return { db, drop, look, nextDay };
+  return { db, drop, look, nextDay, config };
 }
 
 module.exports = { freshDatabase };

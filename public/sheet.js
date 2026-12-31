@@ -10,7 +10,7 @@
 
   /* ---- A field, on the blue sheet or under it ---- */
   const pill = (type, f, key, name, on) => `<label><input type="${type}" name="${f.name}" value="${esc(key)}"${on ? " checked" : ""} /><span>${esc(name)}</span></label>`;
-  const inPills = (f) => f.type === "flag" || (f.type === "choice" && f.of.length <= 4 && f.of.reduce((n, [, name]) => n + name.length, 0) <= 34);
+  const inPills = (f) => f.type === "flag" || f.pills || (f.type === "choice" && f.of.length <= 4 && f.of.reduce((n, [, name]) => n + name.length, 0) <= 34);
   /* Whether it takes two places in the title block, or the whole line */
   const width = (f) => (f.wide === "full" || ["many", "people"].includes(f.type) ? "full" : f.wide || inPills(f) ? "wide" : "");
   function field(f, value, names) {
@@ -18,14 +18,14 @@
     const input = (type, shown, more = "") => `<input type="${type}" ${attrs} value="${esc(shown ?? "")}" ${more}/>`;
     const people = (chosen) => D.app.state.people.filter((p) => p.active || chosen.includes(p.id));
     switch (f.type) {
-      case "text": return f.of ? `${input("text", value, `maxlength="${f.max ?? 200}" list="list-${f.name}"`)}<datalist id="list-${f.name}">${f.of.map((o) => `<option value="${esc(o)}"></option>`).join("")}</datalist>` : input("text", value, `maxlength="${f.max ?? 200}" `);
+      case "text": return f.secret ? input("password", "", `maxlength="${f.max ?? 200}" `).replace('autocomplete="off"', 'autocomplete="new-password"') : f.of ? `${input("text", value, `maxlength="${f.max ?? 200}" list="list-${f.name}"`)}<datalist id="list-${f.name}">${f.of.map((o) => `<option value="${esc(o)}"></option>`).join("")}</datalist>` : input("text", value, `maxlength="${f.max ?? 200}" `);
       case "email": case "phone": case "link": return input({ email: "email", phone: "tel", link: "url" }[f.type], value, `maxlength="${f.max ?? 1000}" `);
       case "date": return input("date", value);
       case "moment": return input("datetime-local", value && K.clockOf(value));
       case "number": return input("text", value, 'inputmode="numeric" ');
       case "percent": return input("text", value, 'inputmode="decimal" ');
       case "money": return input("text", K.isEmpty(value) ? "" : K.peso(value), 'inputmode="decimal" placeholder="₱0" ');
-      case "choice": return inPills(f) ? `<div class="picks">${f.of.map(([key, name]) => pill("radio", f, key, name, key === value)).join("")}</div>`
+      case "choice": return inPills(f) ? `<div class="picks${f.pills ? " many tall" : ""}">${f.of.filter(([key]) => !f.locked?.includes(key)).map(([key, name]) => pill("radio", f, key, name, key === value)).join("")}</div>`
         : `<select ${attrs}>${f.required && K.isEmpty(value) ? '<option value="">Choose</option>' : ""}${options(f.of.filter(([key]) => !f.locked?.includes(key)), value)}</select>`;
       case "flag": return `<div class="picks">${pill("radio", f, "yes", f.yes ?? "Yes", value)}${pill("radio", f, "no", f.no ?? "No", !value)}</div>`;
       case "many": return `<div class="picks many">${f.of.map(([key, name]) => pill("checkbox", f, key, name, value.includes(key))).join("")}</div>`;
@@ -36,9 +36,11 @@
         <input type="hidden" name="${f.name}" value="${value ?? ""}" /><ul id="found-${f.name}" class="found" role="listbox" aria-label="${esc(f.label)}" hidden></ul></div>`;
       case "lines": return `<textarea ${attrs} rows="4">${esc(value.join("\n"))}</textarea>`;
       case "custom": return `<div data-editor="${f.editor}" data-name="${f.name}">${D.editors[f.editor].html(value, f)}</div>`;
-      default: return `<textarea ${attrs} maxlength="${f.max ?? 10000}" rows="3">${esc(value)}</textarea>`;
+      default: return `<textarea ${attrs} maxlength="${f.max ?? 10000}" rows="3">${esc(value ?? "")}</textarea>`;
     }
   }
+  /* Under a box for a longer text: words to put in where the cursor is */
+  const inserts = (f) => (f.inserts ? `<div class="inserts" role="group" aria-label="Words to put in">${f.inserts.map(([word, what]) => `<button type="button" data-act="insert" data-to="${f.name}" data-word="${esc(word)}" title="${esc(what)}">${esc(word)}</button>`).join("")}</div>` : "");
   const grouped = (f) => inPills(f) || ["many", "people"].includes(f.type);
   function cell(f, value, names) {
     const css = ` class="${width(f)}" data-field="${f.name}"`;
@@ -81,7 +83,7 @@
         hidden.value = id;
         box.value = name;
         refresh(form);
-        form.dispatchEvent(new CustomEvent("picked", { detail: { name: hidden.name, id } }));
+        form.sheet.picked?.();
       };
       picker(box, hidden.nextElementSibling, {
         find: async (words) => {
@@ -174,7 +176,7 @@
       ${tabs.length ? `<div class="detail">${tabs.map(([name, list], i) => {
         const alone = list.length === 1 && ["long", "lines", "custom"].includes(list[0].type);
         return `<div role="${tabs.length > 1 ? "tabpanel" : "group"}" id="record-panel-${i}"${tabs.length > 1 ? ` aria-labelledby="record-tab-${i}"` : ` aria-label="${esc(name)}"`} class="${alone ? "alone" : "fields"}">${alone
-          ? `<div data-field="${list[0].name}">${field({ placeholder: name, ...list[0] }, base[list[0].name], names).replace("<textarea ", `<textarea aria-label="${esc(list[0].label)}" `)}</div>` : list.map((f) => cell(f, base[f.name], names)).join("")}</div>`;
+          ? `<div data-field="${list[0].name}">${field({ placeholder: name, ...list[0] }, base[list[0].name], names).replace("<textarea ", `<textarea aria-label="${esc(list[0].label)}" `)}${inserts(list[0])}</div>` : list.map((f) => cell(f, base[f.name], names)).join("")}</div>`;
       }).join("")}</div>` : ""}
       <p class="form-error" role="alert"></p>
       <div class="dialog-foot">${row && row.can?.remove ? `<button type="button" class="btn danger" data-act="delete-record">Delete</button>` : ""}
@@ -182,7 +184,8 @@
     if (tabs.length > 1) showTab(recordForm, 0);
     for (const el of recordForm.querySelectorAll("[data-editor]")) D.editors[el.dataset.editor].start?.(el, recordForm);
     startFinders(recordForm);
-    k.started?.(recordForm, { refresh: () => refresh(recordForm), values: () => valuesOf(recordForm) });
+    /* A kind can have a say in its own form. What it gives back runs each time a name was picked. */
+    recordForm.sheet.picked = k.started?.(recordForm);
     refresh(recordForm);
     dialog.showModal();
     const box = $(".name", recordForm);
@@ -238,15 +241,18 @@
   });
 
   /* ---- A small sheet that asks for a few things and sends them. `fields` have a name each, `base` what is in them now, and
-     `note` is a box for words: { label, required }. `send(values)` gives the server's answer. ---- */
+     `note` is a box for words: { label, required }. Longer texts go under the blue. `send(values)` gives the server's answer. ---- */
   const askDialog = $("#step-dialog");
   const askForm = $("form", askDialog);
   D.ask = ({ heading, name, words, fields = [], base = {}, names = {}, note, button, send }) => {
     askForm.sheet = { fields, base, send };
+    const facts = fields.filter((f) => f.type !== "long");
+    const texts = fields.filter((f) => f.type === "long");
+    const start = (f) => base[f.name] ?? (["many", "people", "lines"].includes(f.type) ? [] : null);
     askForm.innerHTML = `<div class="plan blueprint"><h2 id="step-heading">${esc(heading)}</h2><p class="name">${esc(name)}</p>
         ${words ? `<p>${esc(words)}</p>` : ""}
-        ${fields.length ? `<div class="specs">${fields.map((f) => cell(f, base[f.name] ?? (["many", "people", "lines"].includes(f.type) ? [] : null), names)).join("")}</div>` : ""}</div>
-      ${note ? `<div class="detail"><label>${esc(note.label)} <textarea name="note" rows="3" maxlength="2000"${note.required ? " required" : ""}></textarea></label></div>` : ""}
+        ${facts.length ? `<div class="specs">${facts.map((f) => cell(f, start(f), names)).join("")}</div>` : ""}</div>
+      ${note || texts.length ? `<div class="detail">${texts.map((f) => cell(f, start(f), names)).join("")}${note ? `<label>${esc(note.label)} <textarea name="note" rows="3" maxlength="2000"${note.required ? " required" : ""}></textarea></label>` : ""}</div>` : ""}
       <p class="form-error" role="alert"></p>
       <div class="dialog-foot"><button type="button" class="btn quiet" data-act="close">Cancel</button><button type="submit" class="btn primary">${esc(button)}</button></div>`;
     for (const el of askForm.querySelectorAll("[data-editor]")) D.editors[el.dataset.editor].start?.(el, askForm);
@@ -294,6 +300,7 @@
       D.app.toast(res.words ?? `${D.rowName(k, row)}: ${(action.done ?? (action.to ? K.label(k.fields.status.of, action.to) : "done")).toLowerCase()}.`);
       if (res.open) location.hash = res.open;
       D.app.render();
+      D.more[kind]?.afterStep?.(name);
     }
     return res;
   }
@@ -339,6 +346,11 @@
 
   Object.assign(D.actions, {
     "record-tab": (el) => showTab(recordForm, el.dataset.id),
+    insert: (el) => {
+      const box = recordForm.querySelector(`textarea[name="${el.dataset.to}"]`);
+      box.setRangeText(el.dataset.word, box.selectionStart, box.selectionEnd, "end");
+      box.focus();
+    },
     "delete-record": async () => {
       const { kind, row } = recordForm.sheet;
       const k = K.KINDS[kind];

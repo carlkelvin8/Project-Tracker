@@ -24,6 +24,8 @@ const RECORDS = [...Object.keys(K.KINDS), ...EXTRA]; /* See desk/ */
 const KEPT = ["users", "projects", "tasks", "log", "files", "times", ...RECORDS, ...STAYS];
 const COUNTED = { users: "id", projects: "added", log: "id", files: "id", times: "id", ...Object.fromEntries(RECORDS.map((table) => [table, "id"])) };
 const VERSIONED = ["projects", "tasks", ...Object.keys(K.KINDS)];
+/* What a restored backup leaves as it is now: more than rights and settings, kinds that say so */
+const KEEPS = [...STAYS, ...Object.values(K.KINDS).filter((k) => k.stays).map((k) => k.key)];
 
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
 const scrypt = (password, salt) =>
@@ -74,8 +76,9 @@ const toTask = ({ project_id, links, checklist, deleted_at, ...row }) => ({
   ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), log: [], files: [], time: [], spent: 0,
 });
 
-/* `sql` is what postgres.js makes. The tables have a schema of their own, which Supabase's public API does not offer. */
-function open(sql, { schema = "tracker" } = {}) {
+/* `sql` is what postgres.js makes. The tables have a schema of their own, which Supabase's public API does not offer.
+   `config` has what is not in the database: `site`, the address of the tracker, and `secret`, which seals passwords. */
+function open(sql, { schema = "tracker", config = {} } = {}) {
   /* Makes the tables, or brings them up to date. If two servers start at once, one waits for the other. */
   let ready;
   const prepare = () => sql.transaction("begin", async ({ query, exec }) => {
@@ -111,7 +114,7 @@ function open(sql, { schema = "tracker" } = {}) {
     await ready;
     let loaded;
     const result = await sql.transaction(OPENINGS[kind], ({ query, opened }) =>
-      work(operations(query, opened[0], cache, (rows) => (loaded = rows))));
+      work(operations(query, opened[0], cache, (rows) => (loaded = rows), config)));
     if (loaded) cache = loaded; /* Only now is it sure that these rows are what the others see. */
     return result;
   }
@@ -194,6 +197,7 @@ function open(sql, { schema = "tracker" } = {}) {
     });
     if (!mine) return false;
     await write((t) => t.remind()).catch(console.error);
+    await write((t) => t.everyDay()).catch(console.error);
     try {
       await write((t) => t.addBackup("auto"));
       return true;
@@ -208,7 +212,7 @@ function open(sql, { schema = "tracker" } = {}) {
 }
 
 /* Everything that can be done inside one transaction. In the SQL, each ? is the next argument. */
-function operations(query, { rev: revAtStart, work: workAtStart }, cache, remember) {
+function operations(query, { rev: revAtStart, work: workAtStart }, cache, remember, config) {
   const all = (text, ...args) => {
     let n = 0;
     return query(text.replace(/\?/g, () => `$${(n += 1)}`), args.map(plain));
@@ -670,17 +674,18 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     }
     /* Higher than any version an open page may hold, so none of them can save over what was restored. */
     const { bump } = await get(`select greatest(0, ${VERSIONED.map((table) => `(select max(version) from ${table})`).join(", ")}) + 1 as bump`);
+    const after = await t.aroundRestore();
     await quietly();
     await run("delete from notices where about is not null");
-    for (const table of [...RECORDS, "files", "log", "times", "tasks", "projects"]) await run(`delete from ${table}`);
+    for (const table of [...RECORDS.filter((table) => !KEEPS.includes(table)), "files", "log", "times", "tasks", "projects"]) await run(`delete from ${table}`);
     const newer = (list) => list.map((row) => ({ ...row, version: row.version + bump }));
     for (const table of KEPT) {
-      if (table === "users" || STAYS.includes(table)) continue;
+      if (table === "users" || KEEPS.includes(table)) continue;
       const list = tables[table] ?? [];
       await insertAll(table, VERSIONED.includes(table) ? newer(list) : list);
     }
     await run("update positions set department_id = null where department_id not in (select id from departments)");
-    await t.afterRestore();
+    await after();
     await setCounters();
     await run("select set_config('tracker.quiet', '', true)");
     await noteAudit("backups", "", at.slice(0, 16).replace("T", " "), "restored a backup");
@@ -699,6 +704,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
   /* `logBefore` is the last line of the activity log from before. What came after it is from the backup. */
   async function replaceAll({ tables, logBefore }) {
     await run("set local idle_in_transaction_session_timeout = 0"); /* Sending it all can take a while from home. */
+    const after = await t.aroundRestore();
     await quietly();
     /* A backup from before there were positions leaves those that are here. */
     const stays = STAYS.filter((table) => !tables[table]);
@@ -707,7 +713,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     for (const table of KEPT) if (!stays.includes(table)) await insertAll(table, tables[table] ?? []);
     if (!tables.departments) await run("update positions set department_id = null");
     await run("delete from audit where id <= ?::bigint", logBefore);
-    await t.afterRestore();
+    await after();
     const short = await get(`select f.name from files f where f.size <> (select coalesce(sum(length(p.data)), 0) from pieces p where p.file_id = f.id)`);
     if (short) throw new Error(`That backup is not whole: "${short.name}" is missing or cut off. Download it again.`);
     await setCounters();
@@ -746,7 +752,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
   }
 
   const t = {
-    all, get, run, insertAll, changed, workAtStart, now, noteAudit, putFile, userAgain, logUpTo, lastLog, addToLog, dropFromLog,
+    all, get, run, config, insertAll, changed, workAtStart, now, noteAudit, putFile, userAgain, logUpTo, lastLog, addToLog, dropFromLog,
     revFor, isEmpty, users, userByEmail, insertUser, startSession, userOf, logout, countTry, forgetTries, setPassword, changeUser,
     addPerson, changePerson, state, change, markSeen, remindOfTasks, importProjects, addPart, addFile, findFile, piece, removeFile, addTime, removeTime, setTimer,
     backups, findBackup, addBackup, setProblem, dailyDue, startDaily, restore, reserveFiles, addPiece, replaceAll, clearOut,

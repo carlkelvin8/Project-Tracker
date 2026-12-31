@@ -47,8 +47,8 @@ test("for every kind and position, the database allows what the rules say, and n
         const own = Boolean(k.own);
         const where = `${me.name}, ${kind}`;
         assert.equal((await x.all(`select 1 from ${kind} where id = ?`, ids[kind])).length, level >= 1 ? 1 : 0, `${where}: see`);
-        assert.equal((await x.all(`update ${kind} set updated_at = now() where id = ? returning id`, ids[kind])).length, level >= 2 && !k.fixed ? 1 : 0, `${where}: change`);
-        assert.deepEqual([K.canOpen(me, kind), K.canAdd(me, kind)], [level >= 1 || own, !k.only && (level >= 2 || own)], where);
+        assert.equal((await x.all(`update ${kind} set updated_at = now() where id = ? returning id`, ids[kind])).length, level >= (k.needs ?? 2) && !k.fixed ? 1 : 0, `${where}: change`);
+        assert.deepEqual([K.canOpen(me, kind), K.canAdd(me, kind)], [level >= 1 || own, !k.only && !k.picked && (level >= (k.needs ?? 2) || own)], where);
         checks += 2;
       }
     });

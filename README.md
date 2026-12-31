@@ -36,6 +36,10 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Marketing**: work plans, campaigns, and a content calendar in which each post is made, approved by someone else, posted
   and counted. What worked can be used again for other channels. The report, by day or by week, counts the inquiries,
   leads, meetings and deals it brought in before the posts
+- **Email**: campaigns to businesses that do not know the company yet, from the company's own mailboxes. Each person is
+  written to by name, with words only for them if you like, and sees the same signature under every email. Someone else
+  approves a campaign before it goes out, follow-ups come after seven days, and whoever answered or asked for no more gets
+  none. Also templates, proposals, and the approved files that go along. More under [Email](#email)
 - **One clock**: times of the company's records are in Manila time for everyone
 - **Settings** for the whole company, on one page. Whoever can approve in an area can change what is about it
 - **Activity log**: every change to the company's records, sign-ins and rights: by whom, when, from what, to what
@@ -55,6 +59,8 @@ It runs on [Vercel](https://vercel.com), and keeps its data in [Supabase](https:
    **Production** only:
    - `DATABASE_URL`: the address from step 1
    - `SETUP_CODE`: a long random code that you make up
+   - `SECRET_KEY`: another one, of at least 32 characters. It seals the passwords of the company's mailboxes. Only needed
+     for sending email, and it can be added later
 3. **Deploy**, then open the address Vercel gives you. Enter the setup code, and you have the first admin account. Add
    everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in.
 
@@ -91,6 +97,8 @@ These can be set in the terminal, or in `.env`, one `NAME=value` on each line.
 | --- | --- | --- |
 | `DATABASE_URL` | | The address of the database, with its password. Keep it secret: it opens everything |
 | `SETUP_CODE` | a new one, shown when it starts | The code for creating the first admin account |
+| `SECRET_KEY` | | At least 32 random characters. Seals the passwords of mailboxes. With another key, they have to be entered again |
+| `SITE_URL` | what Vercel says | Where people open the tracker, like `https://tracker.example.com`. Emails link to it. Set it when you use your own domain |
 | `PORT` | `3000` | The port |
 | `HOST` | `127.0.0.1` | Only this computer can connect. Use `0.0.0.0` to let others on your network in |
 
@@ -128,6 +136,35 @@ under **Team**, **Rights**, which admins can change, and where they can add posi
   someone may not see.
 - **The activity log is written by the database**, not by the code that makes the change, and nobody can change or remove a
   line, admins included.
+
+## Email
+
+Someone who can approve in the area Email sets it up once:
+
+1. Set `SECRET_KEY`, see above. Then add the company's name and postal address under **Settings**; they are in every cold email.
+2. Under **Email**, **Mailboxes**, add a mailbox: its server, port and address are in the help of your mail provider. Enter its
+   password there, never anywhere else. Google and Microsoft want an app password, made in the account, instead of the usual one.
+   The database keeps it sealed, and it is in no backup.
+3. Choose **Send a test**. It also says what your domain is missing (SPF, DMARC, DKIM). Without those, emails land in spam.
+4. Add the company profile and the overviews of products under **Attachments**.
+
+**What goes out, and when.** Only what someone approved, and in a campaign never the one who made it. Campaigns go out Monday to
+Friday from 8:00 to 17:00 Manila time, at most 5 emails every 4 minutes from one mailbox, and never more than its limit for the day,
+so that mail servers do not take them for spam. The tracker sends while someone has it open, and once every working morning. On
+Vercel's Pro plan it can also send all day by itself: change the schedule of `/api/send` in `vercel.json` to `*/5 0-8 * * 1-5`. The
+free plan refuses that.
+
+**Follow-ups** come after seven days, which can be changed for one campaign or, under Settings, for all. On the day that some are due,
+whoever looks after the campaign first reads the mailbox, notes who answered, and presses **I looked for answers**. The tracker
+does not read the mailbox itself. An answer goes into the history of the contact, and someone who is interested becomes a deal.
+
+**No more emails.** Every cold email has a link to stop, which works at once, without signing in. These addresses, those that asked in
+an answer, and those that do not exist are on a list that nobody can write to, not with an approval either. They stay on it when
+a contact is deleted or a backup restored.
+
+**What it does not do.** It does not count who opened an email: that takes hidden pictures which tell on people, and the numbers are wrong
+anyway. It does not send to anyone when it is not known where their details come from. Whether you may write to someone who did not
+ask for it differs by country; the page warns about some that only allow it with consent, but looking up the rules is up to you.
 
 ## Backups
 
@@ -169,6 +206,8 @@ do this, so keep it safe.
 | `server.js` | The API, and the page when it runs on a computer |
 | `db.js` | Accounts, projects and tasks: everything that reads or changes them |
 | `desk/` | The company's records. `records.js` lists, checks, saves and logs any kind of them; each other file is one area |
+| `mail.js`, `desk/sending.js` | Talks to mail servers, and what goes to them when. What may go out is decided in `desk/email.js` |
+| `settings.js` | The settings from outside that are not about the database |
 | `refused.js` | How the server says no, in words for people |
 | `migrations/` | The tables. Each file runs once on a database, in order. To change the tables, add a file |
 | `api/index.js`, `vercel.json` | What Vercel runs, and how |
@@ -178,6 +217,8 @@ do this, so keep it safe.
 | `public/` | The page. Only this folder is ever sent to a browser |
 | `public/store.js` | Rules about projects and tasks, used by the page and the server |
 | `public/kinds.js`, `public/kinds/` | What each kind of record holds, who may see it, and the steps it goes through; a file for each area. Used by the page and the server |
+| `public/letters.js` | The words of an email: what differs from person to person, the signature, and the end. Used by the page and the server |
+| `public/stop.html` | The page behind the link to get no more emails. It works without signing in |
 | `public/app.js` | Projects and tasks: views, forms, drag and drop |
 | `public/ui.js` | Small things that every part of the page uses |
 | `public/desk.js`, `public/sheet.js` | Lists, boards, pages and forms for any kind of record |

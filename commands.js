@@ -9,6 +9,7 @@ const { connect } = require("./postgres.js");
 const { open } = require("./db.js");
 const { createApp } = require("./server.js");
 const { readBackup } = require("./backups.js");
+const { settings } = require("./settings.js");
 
 const OLD_DATA = path.join("data", "tracker.db"); /* Where it all was before it moved to Postgres */
 
@@ -35,7 +36,8 @@ async function restore(db, file) {
 async function start(db) {
   const setupCode = process.env.SETUP_CODE || crypto.randomBytes(6).toString("hex");
   const empty = await db.read((t) => t.isEmpty()); /* Also shows now, not later, if the database cannot be reached. */
-  const server = http.createServer(createApp({ db, setupCode }).handler);
+  const { handler, sending } = createApp({ db, setupCode });
+  const server = http.createServer(handler);
   const host = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT) || 3000;
   await new Promise((done, failed) => server.once("error", failed).listen(port, host, done));
@@ -47,12 +49,12 @@ async function start(db) {
       console.log(`Or bring everything from before: stop this, then run\n  npm run restore -- ${OLD_DATA}`);
     }
   }
-  /* On Vercel, a cron job does this. */
+  /* On Vercel, cron jobs do this. */
   const daily = () => db.daily().catch((error) => console.error(error));
-  const timer = setInterval(daily, 3600e3);
+  const timers = [setInterval(daily, 3600e3), setInterval(() => sending.due().catch((error) => console.error(error)), 300e3)];
   daily();
   const stop = () => {
-    clearInterval(timer);
+    timers.forEach(clearInterval);
     server.close(() => db.close());
     server.closeAllConnections();
   };
@@ -63,7 +65,7 @@ async function start(db) {
 async function main([command, argument]) {
   let db;
   try {
-    db = open(connect(process.env.DATABASE_URL || process.env.POSTGRES_URL));
+    db = open(connect(process.env.DATABASE_URL || process.env.POSTGRES_URL), { config: settings(process.env) });
     if (!command) return await start(db);
     if (command === "restore") {
       if (!argument) throw new Error(`Say which backup: npm run restore -- NAME.backup, or ${OLD_DATA}`);

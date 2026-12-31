@@ -15,7 +15,7 @@ comes before what it needs later.
 | 5 | Products | Sales, marketing, quality and finance refer to them | Done |
 | 6 | Sales | The first prospects are written to in January | Done |
 | 7 | Marketing | Its results are counted from sales | Done |
-| 8 | Cold email | Needs contacts, templates and approval | |
+| 8 | Cold email | Needs contacts, templates and approval | Done |
 | 9 | Announcements, meetings, calendar | Weekly meetings start on the first day | |
 | 10 | Daily and weekly reports | From the first week | |
 | 11 | Goals | Counted from the records of the steps above | |

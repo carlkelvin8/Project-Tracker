@@ -21,6 +21,12 @@ module.exports = (t) => {
       },
     },
     contacts: {
+      /* Whoever asked for no emails is on a list that only someone who can approve emails can lift. */
+      before: async (row, { old }) => {
+        if (!old?.noEmail || row.noEmail || !row.email) return;
+        const listed = await t.asServer(() => get("select 1 as here from suppressions where lower(address) = lower(?) and status = 'active' and deleted_at is null", row.email));
+        if (listed) throw new Refused(409, "This address is on the do-not-email list. Someone who can approve emails has to lift it there first.", { field: "noEmail" });
+      },
       after: (row) => (row.main && row.companyId ? run(`update contacts set main = false, ${bump} where company_id = ? and id <> ? and main`, row.companyId, row.id) : undefined),
     },
     deals: {

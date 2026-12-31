@@ -4,11 +4,12 @@
 const { connect } = require("../postgres.js");
 const { open } = require("../db.js");
 const { createApp } = require("../server.js");
+const { settings } = require("../settings.js");
 
 function start() {
   try {
     /* POSTGRES_URL is what Vercel's own Supabase integration calls it. */
-    const db = open(connect(process.env.DATABASE_URL || process.env.POSTGRES_URL));
+    const db = open(connect(process.env.DATABASE_URL || process.env.POSTGRES_URL), { config: settings(process.env) });
     return createApp({ db, setupCode: process.env.SETUP_CODE, hosted: true }).handler;
   } catch (error) {
     /* A setting is missing or wrong. The page shows what it is, so nobody has to look for it in the log. */

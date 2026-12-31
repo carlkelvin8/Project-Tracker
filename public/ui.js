@@ -72,7 +72,8 @@
     const mark = main.contains(el) || el?.closest("#nav") ? ["data-move", "data-id", "data-filter", "data-keep", "data-act"].find((a) => el.hasAttribute(a)) : undefined;
     const again = mark && `[${mark}="${CSS.escape(el.getAttribute(mark))}"]${el.dataset.act && el.dataset.id ? `[data-act="${CSS.escape(el.dataset.act)}"]` : ""}`;
     const caret = mark && ["search", "textarea", "text"].includes(el.type) ? [el.selectionStart, el.selectionEnd] : null;
-    const typed = [...main.querySelectorAll("[data-keep]")].map((box) => [box.dataset.keep, box.value]);
+    /* Only what someone typed. The rest may be newer when it is drawn again. */
+    const typed = [...main.querySelectorAll("[data-keep]")].filter((box) => box.value !== box.defaultValue).map((box) => [box.dataset.keep, box.value]);
     const scrolled = [...main.querySelectorAll("[data-scroll]")].map((box) => [box.dataset.scroll, box.scrollLeft, box.scrollTop]);
     const find = (name, value) => [...main.querySelectorAll(`[${name}]`)].find((box) => box.getAttribute(name) === value);
     return () => {
