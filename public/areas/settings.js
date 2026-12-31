@@ -15,7 +15,7 @@
         return areas.map(([area, name]) => `<section><h2>${esc(name)}</h2><ul class="rows settings">${Object.values(K.SETTINGS).filter((f) => f.area === area).map(line).join("")}</ul></section>`).join("");
       })}`;
   }
-  D.area("settings", "Admin", [{ key: "all", name: "Settings", view, can: (me) => Object.keys(K.SETTINGS).some((key) => K.canSet(me, key)) }], "Settings");
+  D.area("settings", "Admin", [{ key: "all", name: "Settings", view, can: (me) => Object.keys(K.SETTINGS).some((key) => K.canSet(me, key)) }, D.privacy], "Settings");
 
   /* The company's own first records, from a file on this computer */
   async function starter(file) {

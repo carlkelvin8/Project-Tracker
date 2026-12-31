@@ -33,6 +33,7 @@ Each module is in the menu, has its own rights, and is covered by tests. The ord
 | 14. Goals | Yearly and quarterly goals with owners, deadlines and progress counted from records | |
 | 15. Readiness | The sixteen items for January, with owners, dates, states and files | |
 | 16. Assistant | Summaries, bottlenecks, risks, follow-ups, marketing ideas, email drafts and minutes, from only what the person may see. Works without AI; with a key, Claude writes it | Sending anything by itself |
+| Privacy (added after) | Erasing a person's data when they ask, under the Data Privacy Act: found by email or name, shown first, then taken out of every record and the activity log. Money records stay. A restored backup is erased again | The mail server, downloaded backups and the AI service |
 
 Across all of them: search, filters, sorting, pages, spreadsheet export, notifications, comments and files on records, empty
 states, errors in plain words, light and dark, phones, and compact forms.
@@ -62,8 +63,9 @@ never edited.
 | 016 | Profit sharing: plans, share-outs, payouts, agreements |
 | 017 | The dashboard's own right |
 | 018 | The assistant's answers |
+| 019 | What was erased on request, without names or addresses |
 
-Now 89 tables, all with row-level security, 226 policies and 147 triggers. Old data from `data/tracker.db` comes over with
+Now 90 tables, all with row-level security, 226 policies and 147 triggers. Old data from `data/tracker.db` comes over with
 `npm run restore`.
 
 ## 4. Security
@@ -79,6 +81,8 @@ Now 89 tables, all with row-level security, 226 policies and 147 triggers. Old d
   tries, then 15 minutes; temporary passwords must be changed. Requests from other sites are refused; pages may not be framed.
 - **Secrets** stay on the server. Mailbox passwords are sealed with AES-256-GCM and are in no backup. There are no keys in
   the repository, and `.env` is ignored by git.
+- **Erasure on request** is for admins: it shows what would go first, needs their address (or name) typed to confirm, and keeps
+  only fingerprints of addresses, so that restoring a backup erases the same again. Staff accounts and money records stay.
 - **Outsiders** get only what they need: a client's link opens only their own requests, can be revoked and is rate limited; a
   build machine's key can only add test results; a stop link only stops emails.
 - **AI.** Only what the person asking may see is sent, answers are private to them, and nothing goes out without approval.
@@ -94,10 +98,10 @@ On a clean copy of the last change to the code, 31 December 2026:
 
 | What | Result |
 | --- | --- |
-| Unit, integration, permission and database tests, on an in-process Postgres | 161 passed |
-| The same, on a real Postgres 16 | 164 passed |
-| Browser tests (Chromium, desktop and phone widths, light and dark) | 37 passed |
-| With a database user without superuser rights, as on Supabase | 164 passed |
+| Unit, integration, permission and database tests, on an in-process Postgres | 171 passed |
+| The same, on a real Postgres 16 | 174 passed |
+| Browser tests (Chromium, desktop and phone widths, light and dark) | 39 passed |
+| With a database user without superuser rights, as on Supabase | 174 passed |
 | On GitHub: Node 22.16 and 24 on Linux, Windows and macOS, a real Postgres, a browser | All passed |
 
 `tests/journey.test.js` is the end-to-end run: one client from a post to a signed deal, a project, a release, a ticket, the
@@ -112,7 +116,10 @@ money, its profit share and the reports, each step by the position that takes it
   domain.
 - **Official invoices.** The invoices here are for billing and records. For BIR invoices and receipts, ask your accountant.
 - **Data privacy.** Before real prospect and client data goes in, publish a privacy notice, and check with whoever advises the
-  company what the Data Privacy Act asks of it.
+  company what the Data Privacy Act asks of it. Erasing on request is built in, with limits: it does not reach your mail
+  server's folders, downloaded backups or what was sent to an AI service; backups made before keep a copy until newer ones
+  replace them (restoring one erases it again, except for someone who was only ever mentioned by name); and files that the
+  team attached to their requests or deals are listed for you to check, not removed.
 - **Plans.** Vercel's free plan is for non-commercial use; Supabase's free plan has 500 MB and pauses after a week unused.
   Daily backups are kept in the same database, so download one now and then.
 - **Not tried**: Safari, Firefox, real phones, and heavy load.

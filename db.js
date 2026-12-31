@@ -21,11 +21,11 @@ const FOLDER = path.join(__dirname, "migrations");
 const STEPS = fs.readdirSync(FOLDER).filter((name) => name.endsWith(".sql")).sort().map((name) => fs.readFileSync(path.join(FOLDER, name), "utf8"));
 /* What a backup holds, in an order that puts nothing before what it belongs to */
 const RECORDS = [...Object.keys(K.KINDS), ...EXTRA]; /* See desk/ */
-const KEPT = ["users", "projects", "tasks", "log", "files", "times", ...RECORDS, ...STAYS];
+const KEPT = ["users", "projects", "tasks", "log", "files", "times", ...RECORDS, ...STAYS, "erasures"];
 const COUNTED = { users: "id", projects: "added", log: "id", files: "id", times: "id", ...Object.fromEntries(RECORDS.map((table) => [table, "id"])) };
 const VERSIONED = ["projects", "tasks", ...Object.keys(K.KINDS)];
 /* What a restored backup leaves as it is now: more than rights and settings, kinds that say so */
-const KEEPS = [...STAYS, ...Object.values(K.KINDS).filter((k) => k.stays).map((k) => k.key)];
+const KEEPS = [...STAYS, "erasures", ...Object.values(K.KINDS).filter((k) => k.stays).map((k) => k.key)];
 
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
 const scrypt = (password, salt) =>
@@ -731,6 +731,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     }
     await run("update positions set department_id = null where department_id not in (select id from departments)");
     await after();
+    await t.eraseAgain(); /* What the backup brings back of someone who asked to be erased, goes again. */
     await setCounters();
     await run("select set_config('tracker.quiet', '', true)");
     await noteAudit("backups", "", at.slice(0, 16).replace("T", " "), "restored a backup");
@@ -755,10 +756,12 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     const stays = STAYS.filter((table) => !tables[table]);
     for (const table of ["sessions", "misses", "uploads", "notices", "reminders", "timers", "holds", "ci_keys", "portals", ...RECORDS, ...STAYS.filter((table) => !stays.includes(table)).reverse(),
       "files", "log", "times", "tasks", "projects", "users"]) await run(`delete from ${table}`);
-    for (const table of KEPT) if (!stays.includes(table)) await insertAll(table, tables[table] ?? []);
+    /* What was erased on request is added to what is noted here, never taken away. */
+    for (const table of KEPT) if (!stays.includes(table)) await insertAll(table, tables[table] ?? [], table === "erasures" ? "on conflict do nothing" : "");
     if (!tables.departments) await run("update positions set department_id = null");
     await run("delete from audit where id <= ?::bigint", logBefore);
     await after();
+    await t.eraseAgain();
     const short = await get(`select f.name from files f where f.size <> (select coalesce(sum(length(p.data)), 0) from pieces p where p.file_id = f.id)`);
     if (short) throw new Error(`That backup is not whole: "${short.name}" is missing or cut off. Download it again.`);
     await setCounters();

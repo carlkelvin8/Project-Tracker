@@ -197,6 +197,27 @@ that schema, and its tables let nobody in but their owner. Deleted projects and 
 importing one adds what is missing and replaces nothing. A project that was limited to some people comes in for admins only,
 until one of them picks the people again.
 
+## When someone asks to be erased
+
+Under the Data Privacy Act, a person can ask for their data to be erased. First make sure that it really is them who asks.
+Then an admin opens their contact and chooses **Erase their data**, or finds them under **Settings**, **Privacy**, by their
+email address or first and last name. The page shows what would go and what stays; typing their address confirms it.
+
+- **What goes:** their contact record, the emails to them and their entries in campaigns, the notes of talks with them,
+  their support requests and the pictures they sent, and links to the client's page that carry their name or address. Their
+  name, address and number are taken out of everything else, comments and the activity log too. Emails still waiting to go
+  out are cancelled.
+- **What stays:** money records and signed agreements, as the law has them kept, and the business they are at. Their address
+  goes on the do-not-email list, and a list of prospects does not add it back.
+- **What is left to you:** files that someone on the team attached to their requests or deals are listed, to open and check.
+  A name or number that another person here also has is left where it is not surely theirs; the page says so.
+- **Not reached:** the Sent folder and inbox of your mail server, backups that were downloaded, and what was already sent to
+  an AI service. Delete those by hand where it can be done.
+
+Staff accounts are not erased this way; an admin removes their access under **People**. The page keeps a list of erasures without
+names or addresses, only fingerprints of addresses, so that restoring a backup erases the same again. The one thing it cannot
+find again is someone only mentioned by name, with no contact record or address; the page says so when that is the case.
+
 ## Who may do what
 
 Being an admin is about the tracker: people, rights, backups. **Positions** are about the company, such as CEO, CFO or
@@ -298,7 +319,9 @@ Under **Support**, **Client links**, or on one of their tickets, make a link for
 
 The tracker makes a backup every day and keeps the newest of each of the last 7 days, 4 weeks and 6 months. Admins see them
 under **Backups**, where they can also make one, download one, or restore one. If one fails, or none is made for three days,
-admins see it on the overview. A removed file stays in the database until no backup has it any more.
+admins see it on the overview. A removed file stays in the database until no backup has it any more. The same goes for data
+erased on request: backups made before keep it until newer ones replace them (up to 6 months, longer for one made by hand),
+and restoring one erases it again.
 
 **Keep some elsewhere.** They are in the same database, so they undo mistakes, but do not help when the database itself is
 lost. Download one now and then. Downloads hold everything, accounts included, so keep them where only you can open them.

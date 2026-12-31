@@ -18,6 +18,12 @@
        afterStep(name)                         what to do on this side after a step was taken */
   /* and to `overview` a function each, for what belongs on the first page of the tracker. */
   const D = (window.Desk = { areas: new Map(), more: {}, actions: {}, overview: [] });
+  /* One more thing on a page of a kind, after what is there already, like a button on every contact */
+  D.also = (kind, name, draw) => {
+    const more = (D.more[kind] ??= {});
+    const had = more[name];
+    more[name] = (data) => `${had?.(data) ?? ""}${draw(data)}`;
+  };
   let app;
 
   /* ---- Addresses: #/sales/companies/12, or #/sales/companies?status=client ---- */

@@ -86,6 +86,7 @@ module.exports = (t) => {
     const markets = new Map((await all("select id, lower(name) as name from markets where deleted_at is null")).map((m) => [m.name, m.id]));
     const companies = new Map((await all("select id, lower(name) as name from companies where deleted_at is null")).map((c) => [c.name, c.id]));
     const emails = new Set((await all("select lower(email) as email from contacts where email <> '' and deleted_at is null")).map((c) => c.email));
+    const erased = await t.erasedAddresses();
     const next = await nextDay();
     for (const [i, given] of rows.entries()) {
       const row = Object.fromEntries(Object.entries(COLUMNS).map(([name, max]) => [name, String(given?.[name] ?? "").trim().slice(0, max)]));
@@ -94,6 +95,8 @@ module.exports = (t) => {
       if (row.website && !/^https?:/i.test(row.website)) row.website = `https://${row.website}`;
       if (row.website && !S.validLink(row.website)) { problem(`"${row.website}" is not a web address, so it was left out`); row.website = ""; }
       if (row.email && !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(row.email)) { problem(`"${row.email}" is not an email address, so it was left out`); row.email = ""; }
+      /* The business may still be added, without the person who asked to be erased. */
+      if (row.email && erased.has(t.addressMark(row.email))) { problem("The person asked to be erased, so they were not added"); Object.assign(row, { contact: "", email: "", phone: "", role: "" }); }
       const known = companies.get(row.company.toLowerCase());
       let marketId = markets.get(row.market.toLowerCase()) ?? null;
       if (row.market && !marketId) markets.set(row.market.toLowerCase(), (marketId = await t.put(user, "markets", { ...K.newRow("markets"), name: row.market })));

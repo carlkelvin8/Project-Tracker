@@ -38,6 +38,10 @@
 .sieve label { flex: 0 1 170px; min-width: 0; }
 .sieve .grow { flex: 1 1 260px; }
 .sieve > div { display: contents; }
+/* Finding one person by what is typed, under Settings */
+.find-person { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 24px; }
+.find-person label { flex: 0 1 440px; min-width: 0; }
+.record + .alert { margin-top: 16px; }
 .list { width: 100%; border-collapse: collapse; }
 .list th, .list td { padding: 10px 16px; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
 .list th:first-child { min-width: 190px; padding-left: 20px; }

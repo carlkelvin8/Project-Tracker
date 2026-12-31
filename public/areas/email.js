@@ -160,13 +160,8 @@
 
   /* ---- Writing to a contact, or about a deal, from their own pages ---- */
   const writeButton = (words, data) => `<button type="button" class="btn outline" data-act="write-email" ${Object.entries(data).filter(([, value]) => value).map(([name, value]) => `data-${name}="${esc(value)}"`).join(" ")}>${esc(words)}</button>`;
-  const also = (kind, name, draw) => {
-    const more = (D.more[kind] ??= {});
-    const had = more[name];
-    more[name] = (data) => `${had?.(data) ?? ""}${draw(data)}`;
-  };
-  also("contacts", "buttons", ({ row }) => (K.canAdd(D.app.me, "messages") && row.email && !row.noEmail ? writeButton("Write an email", { contact: row.id, name: row.name }) : ""));
-  also("deals", "buttons", ({ row, names }) => (K.canAdd(D.app.me, "messages") && K.OPEN_STAGES.includes(row.status) ? writeButton("Write an email", { deal: row.id, about: row.title, contact: row.contactId, name: names.contacts?.[row.contactId] }) : ""));
+  D.also("contacts", "buttons", ({ row }) => (K.canAdd(D.app.me, "messages") && row.email && !row.noEmail ? writeButton("Write an email", { contact: row.id, name: row.name }) : ""));
+  D.also("deals", "buttons", ({ row, names }) => (K.canAdd(D.app.me, "messages") && K.OPEN_STAGES.includes(row.status) ? writeButton("Write an email", { deal: row.id, about: row.title, contact: row.contactId, name: names.contacts?.[row.contactId] }) : ""));
 
   /* ---- A mailbox: its password, whether it works, and what to look at first ---- */
   D.more.mailboxes = {
