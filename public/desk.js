@@ -23,7 +23,7 @@
   /* ---- Addresses: #/sales/companies/12, or #/sales/companies?status=client ---- */
   /* A page of an area shows a kind of record, or has a `view` of its own. `can` says who sees that one. */
   D.area = (key, group, pages, name = K.label(K.AREAS, key)) => D.areas.set(key, { key, group, name, pages });
-  const GROUPS = ["Company", "Growth", "Delivery", "Money", "Admin"];
+  const GROUPS = ["Company", "Growth", "Delivery", "Money", "Admin"]; /* An area without one of these is at the top of the menu */
   const pagesOf = (area) => area.pages.filter((p) => (p.can ? p.can(app.me) : p.kind ? K.canOpen(app.me, p.kind) : K.level(app.me, area.key) >= 1));
   const areaOf = (kind) => K.KINDS[kind].home ?? K.KINDS[kind].area;
   const hrefOf = (kind, id, query) => `#/${areaOf(kind)}/${kind}${id ? `/${id}` : ""}${query ? `?${query}` : ""}`;
@@ -582,9 +582,10 @@
     /* The groups in the menu, with a link for each area that has something for this person */
     menu: () => {
       const groups = new Map(GROUPS.map((name) => [name, []]));
-      for (const area of D.areas.values()) if (pagesOf(area).length) groups.get(area.group).push(area);
+      for (const area of D.areas.values()) if (area.group && pagesOf(area).length) groups.get(area.group).push(area);
       return new Map([...groups].filter(([, areas]) => areas.length));
     },
+    top: () => [...D.areas.values()].filter((area) => !area.group && pagesOf(area).length),
     routeOf, view, areaOf, button, listView, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, gateHtml, monthView, tasksView, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
     letGo, setting, bring, rowInSight, namesInSight, onInput, onChange, onSubmit, drawn, showCurrent, isLate, linked, rowName, fieldOf,
   });

@@ -37,6 +37,11 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   who approves it or sends it back. Heads can report for the whole department. Approved ones are added up by department,
   day, week, month, quarter or year, without counting anything twice, with what is in the way first. Whoever has not sent
   theirs is told, and nobody is expected to on weekends, holidays or while away
+- **Dashboard**, at the top of the menu for the CEO and the other chiefs (an admin can change who): prospects and
+  leads, clients and conversion, money collected and spent, what recurs every month, projects, tickets, marketing results,
+  products, goals and milestones, and what the approved reports say, with what is late or behind listed first. Charts by
+  day, week, month, quarter or year, each also as a table. Every number is counted from the records, and each part shows
+  only to those who may see its area
 - **Goals** for a year or a quarter, each with a target, a deadline and someone who answers for it. The tracker counts what
   it can (deals, clients, posts, emails, tasks finished on time, milestones), and the rest is noted along the way. Each is
   shown against how much of its time is gone. Goals in pesos are seen by those who set goals, finance, and whoever answers

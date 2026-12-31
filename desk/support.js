@@ -354,7 +354,7 @@ module.exports = (t) => {
   };
 
   return {
-    kinds, gauges, everyDay, soon,
+    kinds, gauges, everyDay, soon, unsolvedTickets: UNSOLVED,
     reads: { support: overview, "my-tickets": mine, access, "client-links": links },
     writes: { "client-link": makeLink, "client-link-revoke": revokeLink, "share-file": shareFile },
     portalList, portalTicket, portalNew, portalReply, portalRate, portalFile, portalDownload,

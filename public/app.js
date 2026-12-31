@@ -259,8 +259,8 @@
   };
 
   function nav(current) {
-    const link = (href, text, on, count) =>
-      `<a href="${esc(href)}"${on ? ' aria-current="page"' : ""}><span>${esc(text)}</span>${
+    const link = (href, text, on, count, area) =>
+      `<a href="${esc(href)}"${area ? ` data-area="${esc(area)}"` : ""}${on ? ' aria-current="page"' : ""}><span>${esc(text)}</span>${
         count === undefined ? "" : `<small aria-label="${count} open">${count}</small>`
       }</a>`;
     const open = (tasks) => tasks.filter((t) => t.status !== "done").length;
@@ -270,6 +270,7 @@
     }
     $("#nav").innerHTML =
       link("#/", "Overview", current.view === "overview") +
+      D.top().map((a) => link(`#/${a.key}`, a.name, a === current.area, undefined, a.key)).join("") +
       link("#/mine", "My tasks", current.view === "mine", open(state.tasks.filter((t) => t.owner.toLowerCase() === me.name.toLowerCase()))) +
       link("#/tasks", "All tasks", current.view === "tasks", open(state.tasks)) +
       link("#/calendar", "Calendar", current.view === "calendar") +

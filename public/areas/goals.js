@@ -44,6 +44,8 @@
     <p class="goal-about">${esc(by(row))}</p>${meter(row.progress)}
     <p class="goal-figures"><b>${esc(figure(row.progress.value, row.unit))}</b> of ${esc(figure(row.target?.n, row.unit))}${row.startValue?.n ? `, from ${esc(figure(row.startValue.n, row.unit))}` : ""}</p></li>`;
 
+  D.goalList = (rows, css = "") => `<ul class="goals ${css}">${rows.map(goalHtml).join("")}</ul>`;
+
   /* ---- The goals of a year, or of one quarter ---- */
   const QUARTERS = [["all", "All"], ["year", "The whole year"], ["1", "Q1"], ["2", "Q2"], ["3", "Q3"], ["4", "Q4"]];
   const boardView = ({ query }) => {
@@ -60,7 +62,7 @@
         const counted = rows.length - count("dropped");
         return `${bar}${D.banner({ big: `${well} of ${plural(counted, "goal")} on track`, part: counted ? well / counted : 0, words: `${count("reached", "met")} reached so far`,
           facts: [["Behind", count("behind")], ["A bit behind", count("atrisk")], ["Past the deadline", count("overdue", "missed")], ["No numbers yet", count("nodata", "later")]] })}
-          ${[...groupBy(rows, (r) => r.category)].map(([category, list]) => `<section class="part"><div class="head"><h2>${esc(K.label(fields.category.of, category))} <small>${list.length}</small></h2></div><ul class="goals">${list.map(goalHtml).join("")}</ul></section>`).join("")}`;
+          ${[...groupBy(rows, (r) => r.category)].map(([category, list]) => `<section class="part"><div class="head"><h2>${esc(K.label(fields.category.of, category))} <small>${list.length}</small></h2></div>${D.goalList(list)}</section>`).join("")}`;
       }, { tasks: true })}`;
   };
 

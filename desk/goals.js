@@ -32,7 +32,8 @@ module.exports = (t) => {
     clients: async () => (await get("select count(*)::float8 as n from companies where status = 'client' and deleted_at is null")).n,
     kept: () => share("select count(*) filter (where status = 'client')::float8 as part, count(*)::float8 as whole from companies where status in ('client', 'past') and deleted_at is null"),
     tasks: async (from, to) => (await get(`select count(*)::float8 as n from (${t.finished}) f where f.day between ?::date and ?::date`, from, to)).n,
-    onTime: (from, to) => share(`select count(*) filter (where f.day <= t.due::date)::float8 as part, count(*)::float8 as whole from (${t.finished}) f join tasks t on t.id = f.id where t.due <> '' and f.day between ?::date and ?::date`, from, to),
+    /* With `mine`, only on the projects of whoever asks */
+    onTime: (from, to, mine) => share(`select count(*) filter (where f.day <= t.due::date)::float8 as part, count(*)::float8 as whole from (${t.finished}) f join tasks t on t.id = f.id where t.due <> '' and f.day between ?::date and ?::date${mine ? " and t.project_id = any ((select my_projects())::text[])" : ""}`, from, to),
     milestones: async (from, to) => (await get(`select count(*)::float8 as n from milestones x join (select record_id, min(at) as at from moves where kind = 'milestones' and now = 'done' group by record_id) m on m.record_id = x.id
       where x.status = 'done' and x.deleted_at is null and ${t.day("m.at")} between ?::date and ?::date`, from, to)).n,
   };

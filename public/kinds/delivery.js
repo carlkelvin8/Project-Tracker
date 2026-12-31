@@ -5,6 +5,8 @@
   const { text, long, person, date, choice, many, project, link, ref } = K.fields;
 
   /* What a project has to have before it can be active, and what is looked at before it goes live */
+  /* How a project stands, in words and a color */
+  K.PROJECT_STATES = { late: ["Late", "bad"], risk: ["At risk", "warn"], plan: ["Needs a plan", "warn"], ok: ["On track", "good"], hold: ["On hold", "plain"], planning: ["Planning", "look"], done: ["Complete", "good"] };
   K.PLAN_NEEDS = [["managerId", "A project manager", "project manager"], ["developerId", "A primary developer", "primary developer"], ["backupId", "A backup developer", "backup developer"],
     ["contingency", "What happens if something goes wrong", "contingency plan"]];
   K.GO_LIVE = [["tested", "Tested on a copy"], ["backups", "Backups are on, and one was restored"], ["rollback", "A way back is written down"],

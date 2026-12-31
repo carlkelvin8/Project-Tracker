@@ -40,6 +40,7 @@
 
   /* ---- Rights: areas, and the levels a position can have in each ---- */
   const AREAS = [
+    ["dashboard", "Dashboard", "The company's numbers on one page. Each part shows only to those who may see its area"],
     ["company", "Company", "Announcements, meetings, the calendar, departments and responsibilities"],
     ["readiness", "Readiness", "The checklist for starting operations"],
     ["goals", "Goals", "Goals for the year and each quarter"],

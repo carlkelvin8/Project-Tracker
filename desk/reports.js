@@ -299,5 +299,5 @@ module.exports = (t) => {
     },
   };
 
-  return { kinds, measures, soon, everyDay, gather, reads: { "my-reports": mine, "reports-to-look-at": look, together, "reports-today": firstPage }, writes: { "start-report": begin, "approve-reports": approveAll } };
+  return { kinds, measures, soon, everyDay, gather, addNumbers: added, reads: { "my-reports": mine, "reports-to-look-at": look, together, "reports-today": firstPage }, writes: { "start-report": begin, "approve-reports": approveAll } };
 };

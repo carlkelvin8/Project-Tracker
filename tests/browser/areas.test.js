@@ -14,7 +14,7 @@ for (const colorScheme of ["light", "dark"]) {
     for (const kind of Object.keys(K.KINDS)) ids[kind] = await db.write((t) => sample(t, kind));
     await p.reload();
     await p.waitForSelector(".card");
-    const pages = await p.evaluate(() => [...document.querySelectorAll("#nav .nav-group a")].map((a) => a.getAttribute("href")));
+    const pages = await p.evaluate(() => [...document.querySelectorAll("#nav > a[data-area], #nav .nav-group a")].map((a) => a.getAttribute("href")));
     const bad = [];
     const settled = () => until(() => p.locator(".loading").count(), 0);
     const check = async (where) => {

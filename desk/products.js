@@ -47,6 +47,7 @@ module.exports = (t) => {
   };
 
   return {
+    productProgress: progress,
     kinds: {
       products: {
         page: async (row, user) => ({

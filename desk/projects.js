@@ -177,7 +177,7 @@ module.exports = (t) => {
     delivered: async (from, to) => (await get("select count(*)::float8 as n from deliverables where status = 'accepted' and deleted_at is null and accepted_on between ?::date and ?::date", from, to)).n,
   };
 
-  return { kinds, gauges, everyDay, reads: { "projects-health": overview, "project-report": report, "project-points": points, "my-projects": mine }, writes: { "start-project": start }, planOf };
+  return { kinds, gauges, everyDay, projectHealth: health, reads: { "projects-health": overview, "project-report": report, "project-points": points, "my-projects": mine }, writes: { "start-project": start }, planOf };
 };
 
 /* The same day some months on, or the last day of that month when it is shorter */

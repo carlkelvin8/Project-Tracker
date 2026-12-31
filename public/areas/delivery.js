@@ -7,7 +7,7 @@
   const { button } = D;
 
   /* How a project is doing, in words and a color */
-  const STATES = { late: ["Late", "bad"], risk: ["At risk", "warn"], plan: ["Needs a plan", "warn"], ok: ["On track", "good"], hold: ["On hold", "plain"], planning: ["Planning", "look"], done: ["Complete", "good"] };
+  const STATES = K.PROJECT_STATES;
   const chip = (state) => `<span class="chip tone-${STATES[state][1]}">${STATES[state][0]}</span>`;
   const board = (id) => `#/p/${encodeURIComponent(id)}`;
   const person = (id) => (id ? esc(D.personName(id)) : '<span class="quiet-text">No one</span>');
