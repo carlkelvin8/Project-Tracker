@@ -29,7 +29,7 @@
       },
       facts: ["marketId", "status", "ownerId", "size", "city", "country"], tabs: [["About them", ["about"]], ["How to reach them", ["phone", "email", "website", "address", "origin"]], ["Billing", ["legalName", "tin", "billTo"]]],
       columns: ["name", "marketId", "city", "status", "ownerId", "phone"], filters: ["marketId", "status", "ownerId"], sort: "name", search: ["name", "city", "email", "legalName"], tabbed: true,
-      parts: [["contacts", "companyId", "name"], ["deals", "companyId", "-id"], ["activities", "companyId", "-at"]], empty: "Add the businesses you want to reach, one by one or from a spreadsheet.",
+      parts: [["contacts", "companyId", "name"], ["deals", "companyId", "-id"], ["activities", "companyId", "-at"], ["invoices", "companyId", "-createdAt"], ["subscriptions", "companyId", "-startedOn"]], empty: "Add the businesses you want to reach, one by one or from a spreadsheet.",
     },
     contacts: {
       area: "sales", one: "contact", many: "contacts", title: "name",

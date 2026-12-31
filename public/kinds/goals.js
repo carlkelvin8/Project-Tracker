@@ -19,6 +19,8 @@
     milestones: ["Product milestones reached", "number", "products", "flow"], delivered: ["Deliverables clients accepted", "number", "delivery", "flow"],
     releases: ["Releases to production", "number", "quality", "flow"],
     satisfaction: ["Clients' rating of support, 1 to 5", "number", "support", "level"], inTime: ["Tickets solved in time", "percent", "support", "level"],
+    revenue: ["Revenue collected", "money", "finance", "flow"], spending: ["Money spent", "money", "finance", "flow"], profit: ["Net profit", "money", "finance", "flow"],
+    mrr: ["Monthly recurring revenue", "money", "finance", "level"], cash: ["Cash and reserves", "money", "finance", "level"], receivable: ["Owed by clients", "money", "finance", "level"],
   };
   const CATEGORIES = [["revenue", "Revenue"], ["clients", "Getting clients"], ["marketing", "Marketing"], ["product", "Products"], ["retention", "Keeping clients"], ["efficiency", "How we work"]];
   K.GOAL_UNITS = [["number", "A number"], ["money", "Pesos"], ["percent", "Percent"]];

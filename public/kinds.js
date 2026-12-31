@@ -251,6 +251,7 @@
     require("./kinds/delivery.js");
     require("./kinds/quality.js");
     require("./kinds/support.js");
+    require("./kinds/finance.js");
     require("./kinds/sales.js");
     require("./kinds/marketing.js");
     require("./kinds/email.js");

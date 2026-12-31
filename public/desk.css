@@ -676,3 +676,28 @@ section > h2 + .rows, section > h2 + .sheet-box { margin-top: 12px; }
 
 /* ---- Support: access to production that is in force, and what has to be taken away ---- */
 .access { display: grid; gap: 10px; margin-bottom: 24px; }
+
+/* ---- Money: the lines of an invoice, totals under a table, and the invoice as paper ---- */
+.lines ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.lines li { display: grid; grid-template-columns: minmax(0, 1fr) 76px 128px auto; align-items: center; gap: 8px; }
+.lines li input { min-width: 0; }
+.lines li [data-col="qty"], .lines li [data-col="price"] { text-align: right; font-variant-numeric: tabular-nums; }
+.lines-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; }
+.lines-foot b { font-variant-numeric: tabular-nums; }
+.list tfoot tr { border-top: 1.5px solid var(--frame); }
+.list tfoot th { font-weight: 800; }
+.list tfoot td { font-weight: 800; }
+.list tr.sum { background: var(--well); }
+.list tr.sum :is(th, td) { font-weight: 800; }
+.report.invoice h2 { font-size: 1.1rem; }
+.report.invoice .about { white-space: pre-line; }
+.report.invoice .sheet-box { margin-top: 8px; }
+@media (max-width: 640px) {
+  .lines li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .lines li [data-col="what"] { grid-column: 1 / -1; }
+  .list:not(.rights) tfoot { display: block; }
+}
+@media print {
+  .report.invoice .sheet-box { overflow: visible; }
+  .report.invoice .list thead { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

@@ -22,7 +22,7 @@ comes before what it needs later.
 | 12 | Projects: ownership, plans, risks, dependencies | Before new client work is taken on | Done |
 | 13 | Quality and releases | Before anything goes to production | Done |
 | 14 | Support, agreements, access to production | Once there are clients | Done |
-| 15 | Finance | Collected and expected money, from invoices and agreements | |
+| 15 | Finance | Collected and expected money, from invoices and agreements | Done |
 | 16 | Profit sharing | Needs finance and projects | |
 | 17 | Executive dashboard | Needs all of the above | |
 | 18 | Assistant | Reads all of the above | |

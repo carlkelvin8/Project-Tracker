@@ -61,6 +61,12 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   developer's fix checked by QA and the client told before it closes. Maintenance agreements with what they pay, when they
   renew and what is included. Who may reach production systems, what for and until when, approved by someone else. Each
   client can have [their own page](#the-clients-page), without an account
+- **Finance**, for the CFO and those allowed: invoices that get their number when issued and no longer change after,
+  payments (never more than is owed, and reversed rather than edited), expenses approved by someone else before they are
+  paid, AI tools and other regular costs with reminders, accounts and reserves with a ledger nobody can change, transfers
+  that need a second person, and clients' subscriptions. Monthly invoices for agreements and subscriptions are drafted by
+  themselves. Profit and loss on money that moved, cash by month, and a six-month forecast that keeps what is expected
+  apart from what came in. Invoices print or save as PDF; they are not official BIR receipts
 - **Sales**: businesses and contacts by market, a pipeline from the first prospect to onboarding, who has to be followed up
   with on which day, and everything that was said. A won deal starts its project with the onboarding tasks. Prospects can
   come from a spreadsheet, and results are shown by day, week, month, quarter or year
