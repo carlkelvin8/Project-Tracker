@@ -15,10 +15,10 @@ test("setup needs the code, and works once", async (t) => {
 test("nothing is readable without signing in, and server files are never served", async (t) => {
   const { client } = await start(t);
   const out = client();
-  for (const [method, path] of [["GET", "/api/state"], ["GET", "/api/rev"], ["POST", "/api/changes"], ["POST", "/api/import"], ["POST", "/api/people"]]) {
+  for (const [method, path] of [["GET", "/api/state"], ["GET", "/api/rev"], ["GET", "/api/records/duties"], ["POST", "/api/records/duties"], ["GET", "/api/more/readiness"], ["GET", "/api/settings"], ["GET", "/api/log"], ["GET", "/api/find"], ["GET", "/api/export/duties"], ["GET", "/api/accountability"], ["GET", "/api/organization"], ["GET", "/api/waiting"], ["POST", "/api/changes"], ["POST", "/api/import"], ["POST", "/api/people"]]) {
     assert.equal((await out(method, path, method === "POST" ? {} : undefined)).status, 401, path);
   }
-  for (const path of ["/db.js", "/server.js", "/data/tracker.db", "/assets/..%2fdb.js", "/package.json"]) {
+  for (const path of ["/db.js", "/server.js", "/data/tracker.db", "/assets/..%2fdb.js", "/package.json", "/desk/records.js", "//"]) {
     assert.equal((await out("GET", path)).status, 404, path);
   }
   assert.equal((await out("GET", "/")).status, 200);

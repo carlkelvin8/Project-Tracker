@@ -152,7 +152,7 @@
   /* What the list asks the server: the filters in the address, and without a status, only what is still open. */
   function asked(k, query, { board } = {}) {
     const params = new URLSearchParams([...query].filter(([name, value]) => value && name !== "view"));
-    if (k.final && !board && !params.has("status")) params.set("open", 1);
+    if (k.final && !k.showFinal && !board && !params.has("status")) params.set("open", 1);
     if (params.get("status") === "any") params.delete("status");
     if (board) params.set("all", 1);
     return params;
@@ -160,7 +160,7 @@
   function filterBox(k, f, query, names) {
     const value = query.get(f.name) ?? "";
     const pairs = {
-      choice: () => (f.name === "status" && k.final ? [["", "Open"], ["any", "Any"], ...f.of] : [["", "Any"], ...f.of]),
+      choice: () => (f.name === "status" && k.final && !k.showFinal ? [["", "Open"], ["any", "Any"], ...f.of] : [["", "Any"], ...f.of]),
       many: () => [["", "Any"], ...f.of],
       person: () => [["", "Anyone"], ["none", "No one"], [app.me.id, "Me"], ...app.state.people.filter((p) => p.active && p.id !== app.me.id).map((p) => [p.id, p.name])],
       project: () => [["", "Any"], ...app.state.projects.map((p) => [p.id, p.name])],
@@ -198,6 +198,10 @@
         return filtered ? '<p class="blank" role="status">Nothing matches. Change the search or the filters.</p>' : emptyHtml(k, found);
       })}`;
   }
+  /* A big sheet above a list: a headline, how far along it is, and a few numbers. `part` is from 0 to 1. */
+  const banner = ({ big, part, words, facts = [] }) => `<section class="hero blueprint banner"><div class="banner-top"><h2 class="big">${esc(big)}</h2>
+      ${part === undefined ? "" : `<div class="dim" role="img" aria-label="${esc(words)}"><div class="dim-track"><i style="width:${Math.round(part * 100)}%"></i></div><span>${esc(words)}</span></div>`}</div>
+    ${facts.length ? `<dl class="block">${facts.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>` : ""}</section>`;
   const article = (word) => `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
   function emptyHtml(k, { can }) {
     return `<div class="blank"><p>${esc(k.empty ?? `No ${k.many} yet.`)}</p>${can.add
@@ -211,12 +215,14 @@
       : `<th scope="col"${NUMBERS.includes(f.type) ? ' class="num"' : ""}${by === f.name ? ` aria-sort="${sort.startsWith("-") ? "descending" : "ascending"}"` : ""}><button type="button" data-act="sort" data-id="${f.name}">${esc(f.label)}</button></th>`);
     const td = (f, row) => {
       if (f.name === k.title) return `<th scope="row"><a href="${hrefOf(k.key, row.id)}">${esc(rowName(k, row))}</a></th>`;
-      const html = show(f, row[f.name], names, k, row);
+      const html = k.inline && f.name === "status" && row.can.change ? inlineStatus(k, f, row) : show(f, row[f.name], names, k, row);
       return `<td${NUMBERS.includes(f.type) ? ' class="num"' : ""}${html ? "" : ' data-none=""'} data-label="${esc(f.label)}">${html || (f.missing ? `<span class="quiet-text">${esc(f.missing)}</span>` : "")}</td>`;
     };
     return `<div class="sheet-box" tabindex="0" role="region" aria-label="${esc(title(k.many))}" data-scroll="${k.key}"><table class="list"><thead><tr>${shown.map(th).join("")}</tr></thead>
       <tbody>${rows.map((row) => `<tr>${shown.map((f) => td(f, row)).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
+  /* A chip that is a menu, to change it right in the list */
+  const inlineStatus = (k, f, row) => `<select class="chip tone-${f.of.find(([key]) => key === row.status)[2] ?? ""}" data-bring="${row.id}" data-kind="${k.key}" aria-label="${esc(`${f.label} of ${rowName(k, row)}`)}">${options(f.of, row.status)}</select>`;
   function pager({ rows, total, page, size }) {
     const from = (page - 1) * size;
     return `<div class="pager"><p role="status">${total <= size ? plural(total, "row") : `${(from + 1).toLocaleString()} to ${(from + rows.length).toLocaleString()} of ${total.toLocaleString()}`}</p>
@@ -296,7 +302,7 @@
       const parent = Object.values(k.fields).find((f) => f.parent && row[f.name]);
       const texts = (k.tabs ?? []).flatMap(([, list]) => list).filter((name) => !k.facts?.includes(name)).map((name) => k.fields[name]).filter((f) => !K.isEmpty(row[f.name]) && !f.hide);
       const prose = texts.filter((f) => ["long", "lines", "custom"].includes(f.type));
-      const small = texts.filter((f) => !prose.includes(f));
+      const small = texts.filter((f) => !prose.includes(f) && row[f.name] !== false);
       const main = `${more.top?.(data) ?? ""}
         ${prose.map((f) => `<section class="words"><h2>${esc(f.label)}</h2>${f.type === "lines" ? `<ul>${row[f.name].map((line) => `<li>${linked(line)}</li>`).join("")}</ul>` : f.show ? f.show(row[f.name], row, names) : `<p>${linked(row[f.name])}</p>`}</section>`).join("")}
         ${small.length ? `<dl class="small-facts">${small.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${show(f, row[f.name], names, k, row)}</dd></div>`).join("")}</dl>` : ""}
@@ -505,7 +511,7 @@
       for (const area of D.areas.values()) if (pagesOf(area).length) groups.set(area.group, [...(groups.get(area.group) ?? []), area]);
       return groups;
     },
-    routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
+    routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
     setting, bring, rowInSight, onInput, onChange, onSubmit, drawn, isLate, linked, rowName, fieldOf,
   });
 })();

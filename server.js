@@ -293,7 +293,8 @@ function createApp({ db, setupCode, hosted = false }) {
     res.setHeader("Content-Security-Policy",
       "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     try {
-      const url = new URL(req.url, "http://localhost");
+      const url = URL.parse(req.url, "http://localhost");
+      if (!url) throw new Refused(404, "There is nothing here."); /* Like for "//" */
       if (url.pathname.startsWith("/api/")) await api(req, res, url);
       else page(req, res, url);
     } catch (error) {

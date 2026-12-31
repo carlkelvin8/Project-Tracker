@@ -3,11 +3,12 @@
      columns                  more to read with each row, as SQL
      page(row, { user })      more to send with its page
      before, after            around saving
-     steps, afterStep         around a step to another status, by the name of the step */
+     steps, afterStep         around a step to another status, by the name of the step
+   `reads` and `writes` have what else the page asks for, at /api/more/ and their name: (user, input) => an answer. */
 "use strict";
 const { records } = require("./records.js");
 
-const MODULES = [require("./organization.js"), require("./reminders.js")];
+const MODULES = [require("./organization.js"), require("./reminders.js"), require("./readiness.js")];
 /* Tables that are not kinds of records, for backups. The first list comes back when a backup is restored in the app;
    the second stays as it is, like accounts, so that nobody gets back a right that was taken away. */
 const EXTRA = ["moves", "remarks", "approvals"];
@@ -15,10 +16,14 @@ const STAYS = ["positions", "rights", "holds", "settings"];
 
 function desk(t) {
   const special = {};
+  t.reads = {};
+  t.writes = {};
   Object.assign(t, records(t, special));
   for (const module of MODULES) {
-    const { kinds = {}, ...more } = module(t);
+    const { kinds = {}, reads = {}, writes = {}, ...more } = module(t);
     Object.assign(special, kinds);
+    Object.assign(t.reads, reads);
+    Object.assign(t.writes, writes);
     Object.assign(t, more);
   }
   /* Modules add to this what a restored backup must not set off, like emails that were sent since. */

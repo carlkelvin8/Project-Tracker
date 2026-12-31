@@ -25,6 +25,8 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   person's page shows everything with their name on it
 - **Rights** by position: nothing, see, change or approve, for each area of the company. Someone with several positions can
   do what any of them can
+- **Readiness**: the checklist for the first day of operations, with who sees to each item, by when, its documents, and what
+  is in the way. It can start with the usual ones
 - **Settings** for the whole company, on one page. Whoever can approve in an area can change what is about it
 - **Activity log**: every change to the company's records, sign-ins and rights: by whom, when, from what, to what
 - **Search** in everything you may see, with Ctrl K, or Command K on a Mac

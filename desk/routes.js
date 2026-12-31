@@ -2,6 +2,7 @@
 "use strict";
 const S = require("../public/store.js");
 const K = require("../public/kinds.js");
+const { Refused } = require("../refused.js");
 
 /* Gives the answer, or undefined when there is nothing at this address. */
 async function answer({ db, route, url, input, allowed }) {
@@ -53,6 +54,14 @@ async function answer({ db, route, url, input, allowed }) {
   if (list) return as("note", (t, user) => t.exported(user, list[1], asked)); /* The log keeps who took it. */
   if (route === "GET /api/waiting") return read(async (t, user) => ({ rows: await t.waiting(user) }));
   if (route === "GET /api/log") return read((t, user) => t.log(user, asked));
+  const more = /^(GET|POST) \/api\/more\/([\w-]+)$/.exec(route);
+  if (more) {
+    const from = (own) => {
+      if (!Object.hasOwn(own, more[2])) throw new Refused(404, "There is nothing here.");
+      return own[more[2]];
+    };
+    return more[1] === "GET" ? read((t, user) => from(t.reads)(user, asked)) : write((t, user, data) => from(t.writes)(user, data));
+  }
   if (route === "GET /api/settings") return read((t, user) => t.settings(user));
   if (route === "POST /api/settings") return write((t, user, data) => t.saveSetting(user, data));
   if (route === "GET /api/organization") return read((t) => t.organization());

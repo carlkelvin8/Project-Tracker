@@ -202,5 +202,6 @@
   if (typeof module === "object" && module.exports) {
     module.exports = api;
     require("./kinds/company.js");
+    require("./kinds/readiness.js");
   } else root.Kinds = api;
 })(this);
