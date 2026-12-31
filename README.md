@@ -33,6 +33,10 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Sales**: businesses and contacts by market, a pipeline from the first prospect to onboarding, who has to be followed up
   with on which day, and everything that was said. A won deal starts its project with the onboarding tasks. Prospects can
   come from a spreadsheet, and results are shown by day, week, month, quarter or year
+- **Marketing**: work plans, campaigns, and a content calendar in which each post is made, approved by someone else, posted
+  and counted. What worked can be used again for other channels. The report, by day or by week, counts the inquiries,
+  leads, meetings and deals it brought in before the posts
+- **One clock**: times of the company's records are in Manila time for everyone
 - **Settings** for the whole company, on one page. Whoever can approve in an area can change what is about it
 - **Activity log**: every change to the company's records, sign-ins and rights: by whom, when, from what, to what
 - **Search** in everything you may see, with Ctrl K, or Command K on a Mac

@@ -9,10 +9,6 @@
   D.editors = {};
 
   /* ---- A field, on the blue sheet or under it ---- */
-  const localMoment = (iso) => {
-    const at = new Date(iso);
-    return new Date(at - at.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
-  };
   const pill = (type, f, key, name, on) => `<label><input type="${type}" name="${f.name}" value="${esc(key)}"${on ? " checked" : ""} /><span>${esc(name)}</span></label>`;
   const inPills = (f) => f.type === "flag" || (f.type === "choice" && f.of.length <= 4 && f.of.reduce((n, [, name]) => n + name.length, 0) <= 34);
   /* Whether it takes two places in the title block, or the whole line */
@@ -25,7 +21,7 @@
       case "text": return f.of ? `${input("text", value, `maxlength="${f.max ?? 200}" list="list-${f.name}"`)}<datalist id="list-${f.name}">${f.of.map((o) => `<option value="${esc(o)}"></option>`).join("")}</datalist>` : input("text", value, `maxlength="${f.max ?? 200}" `);
       case "email": case "phone": case "link": return input({ email: "email", phone: "tel", link: "url" }[f.type], value, `maxlength="${f.max ?? 1000}" `);
       case "date": return input("date", value);
-      case "moment": return input("datetime-local", value && localMoment(value));
+      case "moment": return input("datetime-local", value && K.clockOf(value));
       case "number": return input("text", value, 'inputmode="numeric" ');
       case "percent": return input("text", value, 'inputmode="decimal" ');
       case "money": return input("text", K.isEmpty(value) ? "" : K.peso(value), 'inputmode="decimal" placeholder="₱0" ');
@@ -65,7 +61,7 @@
       value = raw ? Number(raw) : null;
     } else if (["number", "percent"].includes(f.type)) value = raw === "" ? null : Number(raw.replace(/[,\s%]/g, ""));
     else if (f.type === "money") value = raw === "" ? null : (K.parseMoney(raw) ?? NaN);
-    else if (f.type === "moment") value = raw && new Date(raw).toISOString();
+    else if (f.type === "moment") value = raw && K.momentAt(raw);
     else if (f.type === "lines") value = raw.split("\n").map((line) => line.trim()).filter(Boolean);
     else if (f.type === "custom") value = D.editors[f.editor].read(form.querySelector(`[data-name="${f.name}"]`), f);
     return K.clean(f, value);

@@ -2,7 +2,7 @@
   "use strict";
   const S = window.Store;
   const D = window.Desk;
-  const { $, esc, plural, options, dateText, whenText, sizeText, commentHtml, csv, download, remember, mentions } = window.UI;
+  const { $, esc, plural, options, dateText, whenText, sizeText, commentHtml, csv, download, remember, mentions, monthName, monthHtml } = window.UI;
   const KEY = "izipcore-project-tracker";
   const main = $("#main");
 
@@ -359,29 +359,14 @@
 
   function calendarView() {
     const now = today();
-    const [y, m] = month.split("-").map(Number);
-    const title = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-    const cells = S.monthDays(month).map((day) => {
-      const date = new Date(...day.split("-").map((n, i) => (i === 1 ? n - 1 : +n)));
-      const tasks = state.tasks.filter((t) => t.due === day);
-      const ends = state.projects.filter((p) => p.due === day);
-      const css = [day.slice(0, 7) === month ? "" : "outside", day === now ? "today" : "", tasks.length + ends.length ? "" : "free"];
-      const spoken = date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-      return `<li class="${css.join(" ")}">
-        <button type="button" class="day" data-act="new-task" data-status="todo" data-due="${day}" aria-label="Add a task due ${esc(spoken)}"><span>${date.getDate()}</span><em>${esc(spoken)}</em></button>
-        ${ends.map((p) => `<a class="event ends" href="#/p/${esc(encodeURIComponent(p.id))}">${esc(p.name)} due</a>`).join("")}
-        ${tasks.map((t) => `<button type="button" class="event ${S.isOverdue(t, now) ? "late" : t.status}" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>`).join("")}</li>`;
-    });
-    const week = S.monthDays(month).slice(0, 7).map((day) =>
-      new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" }));
-    return `<header class="page-head"><h1>${esc(title)}</h1><div class="actions">
+    const on = (day) => `${state.projects.filter((p) => p.due === day).map((p) => `<a class="event ends" href="#/p/${esc(encodeURIComponent(p.id))}">${esc(p.name)} due</a>`).join("")}${
+      state.tasks.filter((t) => t.due === day).map((t) => `<button type="button" class="event ${S.isOverdue(t, now) ? "late" : t.status}" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>`).join("")}`;
+    return `<header class="page-head"><h1>${esc(monthName(month))}</h1><div class="actions">
         <button type="button" class="btn quiet" data-act="month" data-step="-1">Previous</button>
         <button type="button" class="btn quiet" data-act="month" data-step="0">This month</button>
         <button type="button" class="btn quiet" data-act="month" data-step="1">Next</button></div></header>
       <p class="hint">Choose a day to add a task on it.</p>
-      <div class="week" aria-hidden="true">${week.map((d) => `<span>${esc(d)}</span>`).join("")}</div>
-      ${[...state.tasks, ...state.projects].some((x) => x.due.startsWith(month)) ? "" : '<p class="blank phone-only">Nothing is due this month.</p>'}
-      <ol class="month">${cells.join("")}</ol>`;
+      ${monthHtml(month, { now, on, add: (day, spoken) => `data-act="new-task" data-status="todo" data-due="${day}" aria-label="Add a task due ${spoken}"`, none: "Nothing is due this month." })}`;
   }
 
   /* ---- Time ---- */

@@ -72,8 +72,9 @@
       ${top ? `<ol class="ranked">${rows.map((r) => `<li><span>${r.href ? `<a href="${esc(r.href)}">${esc(r.name)}</a>` : esc(r.name)}</span><i aria-hidden="true"><b class="s${slot}" style="width:${(r.value / top) * 100}%"></b></i><strong>${esc(f.full(r.value))}</strong>${r.words ? `<small>${esc(r.words)}</small>` : ""}</li>`).join("")}</ol>` : `<p class="blank thin">${esc(none)}</p>`}</figure>`;
   }
 
-  /* A number with a name on the blue sheet, and how it compares with the time before. `good` is the direction that is welcome. */
-  function tile({ name, value, before, format = "count", good = "up", words, href }) {
+  /* A number with a name on the blue sheet, how it compares with the time before, and with what was aimed for. `good` is the
+     direction that is welcome. */
+  function tile({ name, value, before, format = "count", good = "up", words, href, aim }) {
     const f = FORMATS[format];
     let change = "";
     if (typeof before === "number" && typeof value === "number") {
@@ -83,16 +84,17 @@
     }
     /* Whole pesos are enough here, and a long amount gets smaller letters rather than two lines. */
     const shown = value === null || value === undefined ? "None yet" : f.full(format === "money" ? Math.round(value / 100) * 100 : value);
-    const inner = `<dt>${esc(name)}</dt><dd${shown.length > 7 ? ` class="${shown.length > 9 ? "longer" : "long"}"` : ""}>${esc(shown)}${change}${words ? `<small>${esc(words)}</small>` : ""}</dd>`;
+    const far = aim ? `<small>of ${esc(f.full(aim))}</small><i class="far" aria-hidden="true"><b style="width:${Math.max(0, Math.min(100, ((value ?? 0) / aim) * 100))}%"></b></i>` : "";
+    const inner = `<dt>${esc(name)}</dt><dd${shown.length > 7 ? ` class="${shown.length > 9 ? "longer" : "long"}"` : ""}>${esc(shown)}${change}${far}${words ? `<small>${esc(words)}</small>` : ""}</dd>`;
     return `<div>${href ? `<a href="${esc(href)}">${inner}</a>` : inner}</div>`;
   }
 
   /* Which time it is about: the buttons over the charts. It lives in the address, as `by` and `at`. */
-  function periodBar(query, today) {
+  function periodBar(query, today, usual = "month") {
     const P = window.Period;
-    const { by, at, all } = P.span(query.get("by"), query.get("at") || today);
+    const { by, at, all } = P.span(query.get("by") ?? usual, query.get("at") || today);
     const turn = (to, words, off) => `<button type="button" class="btn quiet" data-act="period" data-at="${to}" aria-label="${words}"${off ? " disabled" : ""}><i aria-hidden="true"></i></button>`;
-    return `<div class="period"><div class="switch" role="group" aria-label="Show by">${Object.entries(P.BY).map(([key, [name]]) => `<button type="button" data-act="period" data-by="${key}" aria-pressed="${key === by}">${name}</button>`).join("")}</div>
+    return `<div class="period no-print"><div class="switch" role="group" aria-label="Show by">${Object.entries(P.BY).map(([key, [name]]) => `<button type="button" data-act="period" data-by="${key}" aria-pressed="${key === by}">${name}</button>`).join("")}</div>
       <div class="turn">${turn(P.step(by, at, -1), "Earlier")}<b role="status">${esc(all.at(-1).name)}</b>${turn(P.step(by, at, 1), "Later", P.step(by, at, 1) > today)}</div></div>`;
   }
 
@@ -114,5 +116,5 @@
     });
   }
 
-  window.Chart = { overTime, ranked, tile, periodBar, FORMATS };
+  window.Chart = { overTime, ranked, tile, periodBar, table: tableOf, FORMATS };
 })();

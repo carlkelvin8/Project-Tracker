@@ -237,6 +237,15 @@ function records({ all, get, run, workAtStart }, special) {
     }
     return row;
   }
+  /* The same for a few fields that are not all of a record: { name: field } */
+  function checked(fields = {}, input) {
+    try {
+      return Object.fromEntries(Object.entries(fields).map(([name, f]) => [name, K.clean({ ...f, name }, input[name])]));
+    } catch (error) {
+      if (error instanceof K.Wrong) throw new Refused(400, error.message, { field: error.field });
+      throw error;
+    }
+  }
   /* What a row points to has to be there, and they have to be able to see it. */
   async function checkRefs(k, row, old) {
     const same = (f) => old && JSON.stringify(old[f.name]) === JSON.stringify(row[f.name]);
@@ -349,15 +358,7 @@ function records({ all, get, run, workAtStart }, special) {
     }
     const note = typeof input.note === "string" ? input.note.trim().slice(0, 2000) : "";
     if (action.words && !note) throw new Refused(400, `Fill in "${action.words}".`, { field: "note" });
-    const asked = {};
-    for (const [key, f] of Object.entries(action.ask ?? {})) {
-      try {
-        asked[key] = K.clean({ ...f, name: key }, input[key]);
-      } catch (error) {
-        if (error instanceof K.Wrong) throw new Refused(400, error.message, { field: error.field });
-        throw error;
-      }
-    }
+    const asked = checked(action.ask, input);
     const next = { ...row, ...Object.fromEntries(Object.entries(asked).filter(([key]) => Object.hasOwn(k.fields, key))), ...(action.to ? { status: action.to } : {}) };
     await checkRefs(k, next, row);
     const context = { user, old: row, note, asked, input };
@@ -459,7 +460,7 @@ function records({ all, get, run, workAtStart }, special) {
   /* ---- Settings for everyone. Until someone changes one, it is what the kinds say. ---- */
   const setting = async (key) => (await get("select value from settings where key = ?", key))?.value ?? K.SETTINGS[key].start ?? null;
 
-  return { become, asServer, asPerson, openForFiles, clearRecords, touched, work: () => work, tell, peopleWith, list, exported, names, find, one, page, save, put, remove, putBack, act, waiting, addRemark, removeRemark, log, setting };
+  return { become, asServer, asPerson, openForFiles, clearRecords, touched, work: () => work, tell, peopleWith, list, exported, names, find, one, page, save, put, checked, remove, putBack, act, waiting, addRemark, removeRemark, log, setting };
 }
 
 module.exports = { records, snake, dayIn, noAccess, notHere, known, need };

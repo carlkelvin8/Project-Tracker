@@ -114,9 +114,9 @@
       const rate = (n) => (last("won", n) + last("lost", n) ? (last("won", n) / (last("won", n) + last("lost", n))) * 100 : null);
       const two = (name) => ({ value: last(name), before: last(name, 2) });
       const wonWorth = over.once.map((v, i) => v + over.yearly[i]);
-      const tiles = [{ name: "New deals", ...two("added") }, { name: "Qualified leads", ...two("qualified") }, { name: "Meetings and demos", ...two("meetings") }, { name: "Won", ...two("won") },
+      const tiles = [{ name: "New deals", ...two("deals") }, { name: "Qualified leads", ...two("leads") }, { name: "Meetings and demos", ...two("meetings") }, { name: "Won", ...two("won") },
         { name: "Conversion", value: rate(1), before: rate(2), format: "percent", words: "won, of those decided" }, { name: "Won, first year", value: wonWorth.at(-1), before: wonWorth.at(-2), format: "money" },
-        { name: "Days to win", value: last("won") ? Math.round(last("days") / last("won")) : null, before: last("won", 2) ? Math.round(last("days", 2) / last("won", 2)) : undefined, good: "down" }];
+        { name: "Days to win", value: last("won") ? Math.round(last("daysToWin") / last("won")) : null, before: last("won", 2) ? Math.round(last("daysToWin", 2) / last("won", 2)) : undefined, good: "down" }];
       const reached = K.KINDS.deals.stages.map((key, i) => ({ name: K.label(stageOf.of, key), value: funnel.filter((f) => f.far >= i + 1).reduce((n, f) => n + f.n, 0) })).slice(0, 10);
       const stages = K.OPEN_STAGES.map((key) => ({ key, ...open.find((o) => o.status === key) })).filter((o) => o.n);
       const total = (name) => open.reduce((n, o) => n + o[name], 0);
@@ -125,7 +125,7 @@
       return `<dl class="hero blueprint tiles">${tiles.map(C.tile).join("")}</dl>
         <div class="charts">${C.overTime({ title: "Won and lost", spans, series: [{ name: "Won", slot: 2, values: over.won }, { name: "Lost", slot: 3, values: over.lost }], none: "No deal was decided yet." })}
           ${C.overTime({ title: "What was won, for the first year", spans, as: "stack", format: "money", series: [{ name: "Paid once", values: over.once }, { name: "Every month, times 12", slot: 2, values: over.yearly }], none: "Nothing was won yet." })}
-          ${C.overTime({ title: "New deals and leads", spans, series: [{ name: "New deals", values: over.added }, { name: "Qualified leads", slot: 2, values: over.qualified }] })}
+          ${C.overTime({ title: "New deals and leads", spans, series: [{ name: "New deals", values: over.deals }, { name: "Qualified leads", slot: 2, values: over.leads }] })}
           ${C.ranked({ title: "Open deals by stage", about: open.length ? `${plural(total("n"), "deal")} worth ${K.peso(total("worth"))} in the first year. Going by how likely each stage is, ${K.peso(Math.round(total("likely")))} of it.` : "", rows: stages.map((o) => ({ name: K.label(stageOf.of, o.key), value: o.worth || 0, words: plural(o.n, "deal") })), format: "money", none: "There are no open deals with a price." })}
           ${C.ranked({ title: "How far they came", about: `Of the deals added in ${now.name}`, rows: reached[0].value ? reached : [] })}
           ${C.ranked({ title: "Where they came from", about: `Deals added in ${now.name}`, rows: group(sources, (key) => K.label([["", "Not known"], ...K.SOURCES], key)) })}
@@ -154,7 +154,6 @@
     },
     "pick-sheet": pickSheet,
     "send-sheet": sendSheet,
-    period: (el) => D.adjust(el.dataset.by ? { by: el.dataset.by } : { at: el.dataset.at }),
   });
   /* The names that go with a deal, from the answer it is in */
   const namesOf = (d) => ({ deals: { [d.id]: d.title }, ...D.namesInSight("deals", d.id) });

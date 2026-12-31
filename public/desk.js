@@ -4,7 +4,7 @@
   "use strict";
   const S = window.Store;
   const K = window.Kinds;
-  const { $, esc, plural, options, listed, dateText, whenText, sizeText, commentHtml } = window.UI;
+  const { $, esc, plural, options, listed, dateText, whenText, sizeText, commentHtml, monthName, monthHtml, groupBy } = window.UI;
   /* areas/ adds to `more`, by kind:
        top(data), sections(data), side(data)   more to show on its page
        buttons(data), partTools(data)          more buttons on its page, or next to its list on the page of what it belongs to
@@ -314,13 +314,14 @@
       /* With `tabbed`, what belongs to it is behind tabs, with room for the tables. */
       const parts = (k.parts ?? []).filter(([part]) => data.parts[part] && !k.partsElsewhere?.includes(part));
       const open = k.tabbed && parts.find(([part]) => part === route.query.get("part"));
+      const nameOf = ([part, , , name]) => name ?? title(K.KINDS[part].many);
       const tab = (part, name, total) => `<a href="${hrefOf(k.key, id, part && `part=${part}`)}"${part === (open ? open[0] : "") ? ' aria-current="page"' : ""}>${esc(name)}${total ? ` <small>${total}</small>` : ""}</a>`;
-      const tabs = k.tabbed && parts.length ? `<nav class="sub" data-scroll="parts" aria-label="Parts of this ${esc(k.one)}">${tab("", "About")}${parts.map(([part]) => tab(part, title(K.KINDS[part].many), data.parts[part].total)).join("")}</nav>` : "";
+      const tabs = k.tabbed && parts.length ? `<nav class="sub" data-scroll="parts" aria-label="Parts of this ${esc(k.one)}">${tab("", "About")}${parts.map((p) => tab(p[0], nameOf(p), data.parts[p[0]].total)).join("")}</nav>` : "";
       const main = `${more.top?.(data) ?? ""}${data.gate ? gateHtml(data.gate) : ""}
         ${prose.map((f) => `<section class="words"><h2>${esc(f.label)}</h2>${f.type === "lines" ? `<ul>${row[f.name].map((line) => `<li>${linked(line)}</li>`).join("")}</ul>` : f.show ? f.show(row[f.name], row, names) : `<p>${linked(row[f.name])}</p>`}</section>`).join("")}
         ${small.length ? `<dl class="small-facts">${small.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${show(f, row[f.name], names, k, row)}</dd></div>`).join("")}</dl>` : ""}
         ${more.sections?.(data) ?? ""}
-        ${k.tabbed ? "" : parts.map(([part, by]) => partHtml(part, by, data)).join("")}
+        ${k.tabbed ? "" : parts.map(([part, by, , name]) => partHtml(part, by, data, name)).join("")}
         ${k.tasks ? tasksHtml(k, row) : ""}`;
       return `<nav class="crumbs" aria-label="Where this is"><a href="${hrefOf(k.key)}">${esc(D.areas.get(k.area)?.pages.find((p) => p.kind === k.key)?.name ?? title(k.many))}</a>
           ${parent ? show(parent, row[parent.name], names) : ""}</nav>
@@ -329,23 +330,42 @@
           <div class="actions">${row.can.change ? `<button type="button" class="btn sheet" data-act="edit-record" data-kind="${k.key}" data-id="${row.id}">Edit</button>` : ""}
             ${row.can.actions.filter((name) => !k.actions[name].hide).map((name) => `<button type="button" class="btn ${k.actions[name].main ? "sheet" : "outline"}" data-act="step" data-kind="${k.key}" data-id="${row.id}" data-step="${name}">${esc(k.actions[name].label)}</button>`).join("")}
             ${more.buttons?.(data) ?? ""}</div></header>
-          ${row.can.actions.length || !K.waitsIn(k.key).includes(row.status) ? "" : `<p class="alert soft">This waits for approval by someone who can approve in ${esc(k.area === "pay" ? "profit sharing" : D.areas.get(k.area).name.toLowerCase())}.</p>`}
-          ${tabs}${open ? `<div class="one-column">${partHtml(open[0], open[1], data)}</div>` : `<div class="record-body"><div>${main}</div>
+          ${row.can.actions.some((name) => k.actions[name].level === 3) || !K.waitsIn(k.key).includes(row.status) ? "" : `<p class="alert soft">This waits for approval by someone who can approve in ${esc(k.area === "pay" ? "profit sharing" : D.areas.get(k.area).name.toLowerCase())}.</p>`}
+          ${tabs}${open ? `<div class="one-column">${partHtml(open[0], open[1], data, open[3])}</div>` : `<div class="record-body"><div>${main}</div>
           <aside>${more.side?.(data) ?? ""}${filesHtml(k, data)}${remarksHtml(k, data)}${historyHtml(k, data)}</aside></div>`}</article>`;
     });
   }
   /* What has to be there before it can go on: { name, checks: [[words, whether it is there]] } */
   const gateHtml = ({ name, checks }) => `<section class="gate"><h2>${esc(name)} <small>${checks.filter(([, ok]) => ok).length} of ${checks.length}</small></h2>
     <ul>${checks.map(([words, ok]) => `<li class="${ok ? "ok" : ""}">${esc(words)}<span class="sr-only">, ${ok ? "done" : "not yet"}</span></li>`).join("")}</ul></section>`;
-  function partHtml(part, by, data) {
+  function partHtml(part, by, data, heading) {
     const k = K.KINDS[part];
     const found = data.parts[part];
     const preset = JSON.stringify({ [by]: data.row.id });
     const name = K.KINDS[data.kind].title;
-    return `<section class="part"><div class="head"><h2>${esc(title(k.many))} ${found.total ? `<small>${found.total}</small>` : ""}</h2>
+    return `<section class="part"><div class="head"><h2>${esc(heading ?? title(k.many))} ${found.total ? `<small>${found.total}</small>` : ""}</h2>
       <div class="actions">${D.more[part]?.partTools?.(data) ?? ""}${found.can.add ? `<button type="button" class="btn quiet" data-act="new-record" data-kind="${part}" data-preset="${esc(preset)}" data-names="${esc(JSON.stringify({ [data.kind]: { [data.row.id]: data.row[name] } }))}">Add ${article(k.one)}</button>` : ""}</div></div>
-      ${found.rows.length ? (D.more[part]?.list?.(found, data) ?? tableHtml(k, found, { columns: k.partColumns ?? k.columns, without: by })) : `<p class="blank thin">${esc(k.partEmpty ?? `No ${k.many} yet.`)}</p>`}</section>`;
+      ${found.rows.length ? (D.more[part]?.list?.(found, data) ?? tableHtml(k, found, { columns: k.partColumns ?? k.columns, without: by })) : `<p class="blank thin">${esc(heading ? "Nothing yet." : (k.partEmpty ?? `No ${k.many} yet.`))}</p>`}</section>`;
   }
+  /* ---- A month, with what the server says is on its days. The month is in the address. ---- */
+  function monthView({ query }, { name, about, url, on, add, none, key, buttons = "" }) {
+    const month = /^\d{4}-\d{2}$/.test(query.get("month") ?? "") ? query.get("month") : K.today().slice(0, 7);
+    const days = S.monthDays(month);
+    const turn = (n, words) => `<button type="button" class="btn quiet" data-act="turn-month" data-id="${n ? window.Period.step("month", `${month}-01`, n).slice(0, 7) : ""}">${words}</button>`;
+    return `${head(name, about, `${buttons}${turn(-1, "Previous")}${turn(0, "This month")}${turn(1, "Next")}`)}
+      <div class="month-head"><h2 aria-live="polite">${esc(monthName(month))}</h2>${key ? `<ul class="legend">${key.map(([words, tone]) => `<li><i class="tone-${tone ?? "plain"}"></i>${esc(words)}</li>`).join("")}</ul>` : ""}</div>
+      ${withData(url(days[0], days.at(-1)), (data) => monthHtml(month, { now: K.today(), on: on(data), add, none }))}`;
+  }
+
+  /* ---- The tasks that belong to the records of an area, by who does them ---- */
+  function tasksView(area, about) {
+    const kinds = Object.values(K.KINDS).filter((k) => k.area === area).map((k) => k.key);
+    const tasks = app.state.tasks.filter((t) => t.status !== "done" && kinds.includes(t.source?.split(":")[0]));
+    const people = [...groupBy(tasks, (t) => t.owner)].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b));
+    return `${head("Tasks", about)}${people.length ? people.map(([name, own]) => `<section class="part"><div class="head"><h2>${esc(name || "No one yet")} <small>${own.length}</small></h2></div>
+      <ul class="rows">${own.sort((a, b) => (a.due || "9").localeCompare(b.due || "9")).map(app.taskRow).join("")}</ul></section>`).join("") : '<p class="blank">Nothing is open. Add tasks on the page of what they are for.</p>'}`;
+  }
+
   /* What has to be done about it is a task on a project's board, so that people have one list of their work. */
   function tasksHtml(k, row) {
     const source = `${k.key}:${row.id}`;
@@ -442,6 +462,9 @@
       scrollTo(0, 0);
     },
     "show-as": (el) => adjust({ view: el.dataset.id }),
+    "turn-month": (el) => adjust({ month: el.dataset.id }),
+    /* Another day, week or month for the numbers on the page; or the same one, by something else */
+    period: (el) => adjust(el.dataset.by ? { by: el.dataset.by } : { at: el.dataset.at }),
     "export-list": async (el) => {
       el.disabled = true;
       const res = await app.api("GET", el.dataset.url);
@@ -539,7 +562,7 @@
       for (const area of D.areas.values()) if (pagesOf(area).length) groups.get(area.group).push(area);
       return new Map([...groups].filter(([, areas]) => areas.length));
     },
-    routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, gateHtml, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
+    routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, gateHtml, monthView, tasksView, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
     setting, bring, rowInSight, namesInSight, onInput, onChange, onSubmit, drawn, showCurrent, isLate, linked, rowName, fieldOf,
   });
 })();

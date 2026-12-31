@@ -63,7 +63,7 @@ test("a deal goes along the stages, is followed up on, and becomes a client with
 
   const results = (await fe("GET", "/api/more/sales?by=month")).data;
   const last = Object.fromEntries(Object.entries(results.over).map(([name, values]) => [name, values.at(-1)]));
-  assert.deepEqual(last, { added: 2, qualified: 1, meetings: 1, won: 1, lost: 1, once: 4500000, yearly: 3000000, days: 0 });
+  assert.deepEqual(last, { deals: 2, leads: 1, meetings: 1, won: 1, lost: 1, once: 4500000, yearly: 3000000, daysToWin: 0 });
   assert.deepEqual([results.sources[0], results.markets[0], results.lost], [{ name: "facebook", added: 1, won: 1, worth: 7500000 }, { name: "Clinics", added: 1, won: 1, worth: 7500000 }, [{ name: "rival", n: 1 }]]);
   assert.deepEqual(results.funnel.sort((a, b) => a.far - b.far), [{ far: 1, n: 1 }, { far: 12, n: 1 }]);
   await refused(403, null, await join("Dev", "developer"), "GET", "/api/more/sales");

@@ -8,6 +8,12 @@
   const plural = (n, word, words = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : words}`;
   const options = (pairs, selected) =>
     pairs.map(([k, v]) => `<option value="${esc(k)}"${String(k) === String(selected ?? "") ? " selected" : ""}>${esc(v)}</option>`).join("");
+  /* A Map from each key to its items, in the order they come */
+  function groupBy(items, keyOf) {
+    const groups = new Map();
+    for (const item of items) (groups.get(keyOf(item)) ?? groups.set(keyOf(item), []).get(keyOf(item))).push(item);
+    return groups;
+  }
   const listed = (words) => new Intl.ListFormat("en").format(words);
 
   function dateText(iso) {
@@ -17,7 +23,8 @@
       month: "short", day: "numeric", year: sameYear ? undefined : "numeric",
     });
   }
-  const whenText = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  /* On the company's clock, for everyone the same */
+  const whenText = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: window.Kinds.ZONE });
   const sizeText = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 
   function commentHtml(comment, names) {
@@ -28,6 +35,22 @@
       return html;
     });
     return parts.join("") + esc(comment.slice(from));
+  }
+
+  /* A month as a grid of days. `on(day)` gives the HTML of what is on one, and `add(day, spoken)` the attributes of the button
+     with its number. On a phone it is a list of the days with something on them, so `none` is for when there are none. */
+  const monthName = (month) => new Date(`${month}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  function monthHtml(month, { now, on, add, none }) {
+    const days = S.monthDays(month).map((day) => ({ day, html: on(day), at: new Date(`${day}T12:00:00`) }));
+    return `<div class="week" aria-hidden="true">${days.slice(0, 7).map(({ at }) => `<span>${esc(at.toLocaleDateString(undefined, { weekday: "short" }))}</span>`).join("")}</div>
+      ${days.some(({ day, html }) => html && day.startsWith(month)) ? "" : `<p class="blank phone-only">${esc(none)}</p>`}
+      <ol class="month">${days.map(({ day, html, at }) => {
+        const spoken = at.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+        const inside = `<span>${at.getDate()}</span><em>${esc(spoken)}</em>`;
+        const attributes = add?.(day, esc(spoken));
+        return `<li class="${[day.startsWith(month) ? "" : "outside", day === now ? "today" : "", html ? "" : "free"].join(" ")}">
+          ${attributes ? `<button type="button" class="day" ${attributes}>${inside}</button>` : `<div class="day">${inside}</div>`}${html}</li>`;
+      }).join("")}</ol>`;
   }
 
   /* A spreadsheet runs a cell that starts with one of these as a formula, so a quote goes in front. */
@@ -171,5 +194,5 @@
     return rows.map((row) => row.map((cell) => cell.trim())).filter((row) => row.some(Boolean));
   }
 
-  window.UI = { $, esc, plural, options, listed, dateText, whenText, sizeText, commentHtml, csv, parseCsv, download, remember, picker, mentions };
+  window.UI = { groupBy, $, esc, plural, options, listed, dateText, whenText, sizeText, commentHtml, monthName, monthHtml, csv, parseCsv, download, remember, picker, mentions };
 })();

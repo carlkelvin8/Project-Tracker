@@ -109,28 +109,35 @@ module.exports = (t) => {
     return done;
   }
 
+  /* ---- What can be counted ---- */
+  const LINE = K.KINDS.deals.stages;
+  const closed = "d.deleted_at is null and d.closed_on is not null";
+  const deals = (when, value, where) => `select ${when}, ${value}, d.source, d.campaign_id from deals d where ${where}`;
+  const won = (value, where = "true") => deals("d.closed_on", value, `${closed} and d.status <> 'lost' and ${where}`);
+  const counts = {
+    sales: {
+      deals: deals(t.day("d.created_at"), "1", "d.deleted_at is null"),
+      inquiries: deals(t.day("d.created_at"), "1", "d.deleted_at is null and d.inbound"),
+      /* On the day it first was further than a prospect */
+      leads: `select ${t.day("m.at")}, 1, d.source, d.campaign_id from deals d join (select record_id as id, min(at) as at from moves where kind = 'deals' and now = any (string_to_array('${LINE.slice(1).join(",")}', ',')) group by 1) m using (id) where d.deleted_at is null`,
+      meetings: `select ${t.day("a.at")}, 1, d.source, d.campaign_id from activities a left join deals d on d.id = a.deal_id where a.kind in ('meeting', 'demo') and a.deleted_at is null and a.at <= now()`,
+      won: won("1"), once: won("d.value", "d.value is not null"), yearly: won("12 * d.monthly", "d.monthly is not null"), worth: won(worth("d")), daysToWin: won(`d.closed_on - ${t.day("d.created_at")}`),
+      lost: deals("d.closed_on", "1", `${closed} and d.status = 'lost'`),
+    },
+  };
+
   /* ---- How sales are going ---- */
   async function sales(user, asked) {
     if (K.level(user, "sales") < 1) throw noAccess();
     const { all: spans } = t.periodOf(asked);
     const [before, now] = spans.slice(-2);
     const within = `between '${now.from}'::date and '${now.to}'::date`;
-    const LINE = K.KINDS.deals.stages;
     const line = LINE.join(",");
-    const closed = "d.deleted_at is null and d.closed_on is not null";
-    const over = await t.over(spans, `
-      select ${t.day("created_at")}, 'added', 1 from deals where deleted_at is null
-      union all select ${t.day("min(at)")}, 'qualified', 1 from moves where kind = 'deals' and now = any (string_to_array('${LINE.slice(1).join(",")}', ',')) group by record_id
-      union all select ${t.day("at")}, 'meetings', 1 from activities where kind in ('meeting', 'demo') and deleted_at is null and at <= now()
-      union all select d.closed_on, case when d.status = 'lost' then 'lost' else 'won' end, 1 from deals d where ${closed}
-      union all select d.closed_on, 'once', d.value from deals d where ${closed} and d.status <> 'lost' and d.value is not null
-      union all select d.closed_on, 'yearly', 12 * d.monthly from deals d where ${closed} and d.status <> 'lost' and d.monthly is not null
-      union all select d.closed_on, 'days', d.closed_on - ${t.day("d.created_at")} from deals d where ${closed} and d.status <> 'lost'`);
-    const none = spans.map(() => 0);
     const by = async (name, from) => all(`select ${name} as name, count(*)::integer as added, (count(*) filter (where d.status in ('won', 'onboarding', 'done')))::integer as won,
       coalesce(sum(${worth("d")}) filter (where d.status in ('won', 'onboarding', 'done')), 0)::float8 as worth from deals d ${from} where d.deleted_at is null and ${t.day("d.created_at")} ${within} group by 1 order by 4 desc, 2 desc limit 12`);
+    const lost = `${closed} and d.status = 'lost' and d.closed_on ${within}`;
     return {
-      before, now, over: Object.fromEntries(["added", "qualified", "meetings", "won", "lost", "once", "yearly", "days"].map((name) => [name, over[name] ?? none])),
+      before, now, over: await t.counted(user, ["deals", "leads", "meetings", "won", "lost", "once", "yearly", "daysToWin"], spans),
       /* Of the deals added in this time, how far each has come */
       funnel: await all(`select far, count(*)::integer as n from (select max(array_position(string_to_array('${line}', ','), m.now)) as far from moves m join deals d on d.id = m.record_id and d.deleted_at is null
         where m.kind = 'deals' and ${t.day("d.created_at")} ${within} group by m.record_id) as x where far is not null group by far`),
@@ -138,10 +145,10 @@ module.exports = (t) => {
         from deals d where d.deleted_at is null and d.status = any (string_to_array('${K.OPEN_STAGES.join(",")}', ',')) group by status`, JSON.stringify(K.CHANCE)),
       sources: await by("d.source", ""), markets: await by("coalesce(k.name, '')", "join companies c on c.id = d.company_id left join markets k on k.id = c.market_id"),
       people: await by("coalesce(u.name, '')", "left join users u on u.id = d.owner_id"),
-      lost: await all(`select lost_why as name, count(*)::integer as n from deals d where ${closed} and d.status = 'lost' and d.closed_on ${within} group by 1 order by 2 desc`),
+      lost: await all(`select lost_why as name, count(*)::integer as n from deals d where ${lost} group by 1 order by 2 desc`),
       talks: await all(`select coalesce(u.name, '') as name, a.kind, count(*)::integer as n from activities a left join users u on u.id = a.owner_id where a.deleted_at is null and ${t.day("a.at")} ${within} group by 1, 2`),
     };
   }
 
-  return { kinds, reads: { sales }, writes: { prospects } };
+  return { kinds, counts, reads: { sales }, writes: { prospects } };
 };

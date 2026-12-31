@@ -11,7 +11,7 @@
      sealed    statuses in which it cannot be changed any more
      waits     statuses in which it waits for someone who can approve
      final     statuses that mean it is over
-     parts     other kinds that belong to it, as [kind, field that points here, sort]. With `tabbed`, each has a tab on its page
+     parts     other kinds that belong to it, as [kind, field that points here, sort, name]. With `tabbed`, each has a tab on its page
    A choice with `locked` options reaches those, and leaves them, only through steps; the others can be chosen freely.
    A field with `tell` lets the person in it know. `remind` has how many days before its date to do so, like [7, 0]. */
 (function (root) {
@@ -63,6 +63,12 @@
   const ZONE = "Asia/Manila";
   const dayOf = (moment) => new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(moment));
   const today = () => dayOf(Date.now());
+  /* A moment as a form shows it, like 2027-01-04T09:00, on the clock there; and back */
+  const clockOf = (moment) => new Date(moment).toLocaleString("sv-SE", { timeZone: ZONE }).slice(0, 16).replace(" ", "T");
+  function momentAt(clock) {
+    const guess = new Date(`${clock}Z`);
+    return new Date(2 * guess - new Date(`${clockOf(guess)}Z`)).toISOString();
+  }
 
   /* ---- Reading and checking values ---- */
   class Wrong extends Error {
@@ -202,7 +208,7 @@
 
   const api = {
     AREAS, LEVELS, KINDS, SETTINGS, ZONE, add, fields: { text, long, person, people, project, date, moment, money, number, percent, flag, link, email, phone, lines, choice, many, ref },
-    Wrong, clean, newRow, pointers, isEmpty, peso, parseMoney, dayOf, today, level, isOwn, canOpen, canAdd, canChange, canRemove, canAct, actionsFor, waitsIn, canSet, label: S.label,
+    Wrong, clean, newRow, pointers, isEmpty, peso, parseMoney, dayOf, today, clockOf, momentAt, level, isOwn, canOpen, canAdd, canChange, canRemove, canAct, actionsFor, waitsIn, canSet, label: S.label,
   };
   if (typeof module === "object" && module.exports) {
     module.exports = api;
@@ -211,5 +217,6 @@
     require("./kinds/products.js");
     require("./kinds/delivery.js");
     require("./kinds/sales.js");
+    require("./kinds/marketing.js");
   } else root.Kinds = api;
 })(this);
