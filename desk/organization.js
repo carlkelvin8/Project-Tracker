@@ -75,6 +75,14 @@ module.exports = (t) => {
     });
     return { rows: parts.length ? await all(parts.join(" union all ")) : [] };
   }
+  /* The same for one person, by name */
+  async function answersFor(user, id) {
+    const parts = Object.values(K.KINDS).filter((k) => k.who && K.canOpen(user, k.key)).map((k) => `select '${k.key}' as kind, t.id, t.${snake(k.title)} as name, ${k.fields.status ? "t.status" : "''"} as status,
+        ${k.dates ? `t.${snake(k.dates)}::date` : "null::date"} as due, ${k.who[1] ? `t.${snake(k.who[0])} is distinct from $1` : "false"} as backup
+        from ${k.key} t where t.deleted_at is null and ${k.final ? `t.status <> all (string_to_array('${k.final.join(",")}', ','))` : "true"}
+        and (${k.who.slice(0, 2).map((name) => `t.${snake(name)} = $1`).join(" or ")})`);
+    return { rows: parts.length ? await all(`${parts.join(" union all ").replaceAll("$1", `${Number.parseInt(id, 10) || 0}`)} order by due nulls last, name limit 300`) : [] };
+  }
 
-  return { organization, setPositions, setRight, savePosition, removePosition, accountability };
+  return { organization, setPositions, setRight, savePosition, removePosition, accountability, answersFor };
 };

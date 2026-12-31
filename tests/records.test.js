@@ -179,6 +179,26 @@ test("lists: search, filter, sort, pages, and the names of what the rows point t
   assert.ok((await admin("GET", "/api/find?q=nothing")).data.rows.some((r) => r.kind === "duties"));
 });
 
+test("a list can be sorted by the names it points to, and taken along as a spreadsheet", async (t) => {
+  const { admin, join, idOf } = await start(t);
+  const [cy, ben] = [await join("Cy"), await join("Ben", "coo")];
+  for (const [title, owner, departmentId] of [["Permits", "Cy", 1], ["Payroll", "Ben", 5], ["Servers", null, 3]]) {
+    await put(admin, "duties", { title, departmentId, ownerId: owner && await idOf(owner), about: "=1+1" });
+  }
+  const titles = async (query) => (await list(ben, "duties", query)).rows.map((r) => r.title);
+  assert.deepEqual([await titles("sort=ownerId"), await titles("sort=-ownerId"), await titles("sort=departmentId")],
+    [["Payroll", "Permits", "Servers"], ["Permits", "Payroll", "Servers"], ["Payroll", "Permits", "Servers"]]);
+  const file = (await ben("GET", "/api/export/duties?sort=title&ownerId=2")).data;
+  assert.match(file.name, /^responsibilities-20\d\d-\d\d-\d\d\.csv$/);
+  assert.deepEqual(file.lines, [["Responsibility", "Who answers for it", "Who steps in", "Department", "Look at it again on", "State", "What it covers"],
+    ["Permits", "Cy", "", "Management", "", "Active", "=1+1"]]);
+  const [line] = (await ben("GET", "/api/log?area=company")).data.rows;
+  assert.deepEqual([line.by, line.what, line.kind, line.note], ["Ben", "downloaded a list", "duties", "1 responsibility"]);
+  await admin("POST", "/api/rights", { position: "everyone", area: "company", level: 0 });
+  await refused(403, /position/, cy, "GET", "/api/export/duties");
+  assert.deepEqual((await ben("GET", "/api/find?kinds=departments&most=1")).data.rows.map((r) => r.name), ["Finance", "Management", "Marketing", "Support", "Technology"]);
+});
+
 test("deleting: not while something belongs to it, and Undo brings it back", async (t) => {
   const { admin, join, look, nextDay } = await start(t);
   const ben = await join("Ben");
@@ -246,4 +266,8 @@ test("who answers for what", async (t) => {
   for (const name of ["Ana", "Ben", "Ben"]) await put(admin, "duties", { title: name, ownerId: await idOf(name) });
   const { rows } = (await admin("GET", "/api/accountability")).data;
   assert.deepEqual(rows.filter((r) => r.kind === "duties").map((r) => r.open).sort(), [1, 2]);
+  await put(admin, "duties", { title: "Shared", ownerId: await idOf("Ana"), backupId: await idOf("Ben") });
+  const ofBen = (await admin("GET", `/api/accountability?person=${await idOf("Ben")}`)).data.rows;
+  assert.deepEqual(ofBen.map((r) => [r.name, r.backup]), [["Ben", false], ["Ben", false], ["Shared", true]]);
+  assert.deepEqual((await admin("GET", "/api/accountability?person=x")).data.rows, []);
 });

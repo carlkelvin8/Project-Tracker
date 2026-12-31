@@ -47,12 +47,14 @@ async function answer({ db, route, url, input, allowed }) {
 
   if (route === "GET /api/find") {
     const kinds = (asked.get("kinds") ?? "").split(",").filter(Boolean);
-    return read(async (t, user) => ({ rows: await t.find(user, kinds.length ? kinds : Object.keys(K.KINDS), asked.get("q")) }));
+    return read(async (t, user) => ({ rows: await t.find(user, kinds.length ? kinds : Object.keys(K.KINDS), asked.get("q"), asked.has("most")) }));
   }
+  const list = /^GET \/api\/export\/(\w+)$/.exec(route);
+  if (list) return as("note", (t, user) => t.exported(user, list[1], asked)); /* The log keeps who took it. */
   if (route === "GET /api/waiting") return read(async (t, user) => ({ rows: await t.waiting(user) }));
   if (route === "GET /api/log") return read((t, user) => t.log(user, asked));
   if (route === "GET /api/organization") return read((t) => t.organization());
-  if (route === "GET /api/accountability") return read((t, user) => t.accountability(user, today));
+  if (route === "GET /api/accountability") return read((t, user) => (asked.has("person") ? t.answersFor(user, asked.get("person")) : t.accountability(user, today)));
   const positions = /^POST \/api\/people\/(\d{1,9})\/positions$/.exec(route);
   if (positions) return manage((t, user, data) => t.setPositions(user, Number(positions[1]), data));
   if (route === "POST /api/rights") return manage((t, user, data) => t.setRight(user, data));

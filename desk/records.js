@@ -99,6 +99,11 @@ function records({ all, get, run, workAtStart }, special) {
     }
     return { where: where.join(" and "), values };
   }
+  /* The name of what a field points to, to sort by */
+  const nameOf = (f, column) => {
+    const from = { person: ["users", "name"], project: ["projects", "name"] }[f?.type] ?? (f?.type === "ref" ? [f.to, snake(K.KINDS[f.to].title)] : undefined);
+    return from && `(select lower(x.${from[1]}) from ${from[0]} x where x.id = ${column})`;
+  };
   function ordering(k, given) {
     const [, down, name] = /^(-?)(\w+)$/.exec(given || k.sort || `-id`) ?? [];
     const own = { id: "t.id", createdAt: "t.created_at", updatedAt: "t.updated_at" };
@@ -107,6 +112,7 @@ function records({ all, get, run, workAtStart }, special) {
     let column = own[name] ?? `t.${snake(name)}`;
     if (f?.type === "choice") column = `array_position(string_to_array('${f.of.map(([key]) => key).join(",")}', ','), ${column})`; /* In the order of the choices */
     if (["text", "email"].includes(f?.type)) column = `lower(${column})`;
+    column = nameOf(f, column) ?? column;
     return `${column} ${down ? "desc nulls last" : "asc nulls last"}, t.id desc`;
   }
   async function list(user, kind, asked = new Map(), most) {
@@ -140,12 +146,14 @@ function records({ all, get, run, workAtStart }, special) {
     for (const { kind, id, name } of found) (result[kind] ??= {})[id] = name;
     return result;
   }
+  /* Also of what was chosen before: [kind, column] of each change in the log that has the number of a record */
+  const inChanges = (kind, history) => (K.KINDS[kind] ? history.flatMap(({ changes }) => refs(K.KINDS[kind]).flatMap((f) => (changes[snake(f.name)] ?? []).filter(Boolean).map((id) => [{ fields: { x: f } }, [{ [f.name]: id }]]))) : []);
   /* For the boxes in which a record is picked by typing part of its name, and for the search over everything */
-  async function find(user, kinds, words) {
+  async function find(user, kinds, words, most) {
     const asked = kinds.filter((kind) => Object.hasOwn(K.KINDS, kind) && K.canOpen(user, kind));
     const typed = String(words ?? "").trim().slice(0, 100);
     if (!asked.length) return [];
-    const each = asked.length > 1 ? 5 : 12;
+    const each = most ? 300 : asked.length > 1 ? 5 : 12;
     return all(asked.map((kind) => {
       const k = K.KINDS[kind];
       const title = snake(k.title);
@@ -153,6 +161,30 @@ function records({ all, get, run, workAtStart }, special) {
       return `(select '${kind}' as kind, id, ${title} as name from ${kind} where deleted_at is null${typed ? ` and (${search.map((c) => `${c} ilike ?`).join(" or ")})` : ""}
         order by ${typed ? `(${title} ilike ?) desc,` : ""} lower(${title}) limit ${each})`;
     }).join(" union all "), ...asked.flatMap((kind) => (typed ? [...(K.KINDS[kind].search ?? [0]).map(() => like(typed)), `${like(typed).slice(1)}`] : [])));
+  }
+
+  /* The same list as rows of words, for a spreadsheet */
+  async function exported(user, kind, asked) {
+    const k = open(user, kind);
+    const { rows, names: found } = await list(user, kind, asked, 5000);
+    const nameBy = async (table) => new Map((await all(`select id, name from ${table}`)).map((row) => [row.id, row.name]));
+    const [people, projects] = [await nameBy("users"), await nameBy("projects")];
+    const cell = (f, value) => {
+      if (K.isEmpty(value)) return "";
+      if (f.type === "choice") return K.label(f.of, value);
+      if (f.type === "many") return value.map((v) => K.label(f.of, v)).join(", ");
+      if (f.type === "money") return (value / 100).toFixed(2);
+      if (f.type === "person") return people.get(value) ?? "";
+      if (f.type === "people") return value.map((id) => people.get(id) ?? "").join(", ");
+      if (f.type === "project") return projects.get(value) ?? "";
+      if (f.type === "ref") return found[f.to]?.[value] ?? "";
+      if (f.type === "flag") return value ? "Yes" : "No";
+      if (f.type === "lines") return value.join("\n");
+      return typeof value === "object" ? JSON.stringify(value) : value;
+    };
+    const fields = Object.values(k.fields);
+    await run("select note_audit(?, ?, '', '', 'downloaded a list', ?)", k.area, kind, `${rows.length} ${rows.length === 1 ? k.one : k.many}`);
+    return { name: `${k.many.replaceAll(" ", "-")}-${S.isoDate(new Date())}.csv`, lines: [fields.map((f) => f.label), ...rows.map((row) => fields.map((f) => cell(f, row[f.name])))] };
   }
 
   /* ---- One record ---- */
@@ -171,15 +203,16 @@ function records({ all, get, run, workAtStart }, special) {
     for (const [part, by, sort] of k.parts ?? []) {
       if (K.canOpen(user, part)) parts[part] = await list(user, part, new Map([[by, id], ["sort", sort ?? ""]]), 100);
     }
+    const history = await historyOf(kind, id);
     return {
-      kind, row: shown(user, kind, row), names: await names([[k, [row]]]), parts,
+      kind, row: shown(user, kind, row), names: await names([[k, [row]], ...inChanges(kind, history)]), parts,
       files: await all(`select f.id, f.name, f.size, f.at, f.shared, coalesce(u.name, '') as by, f.user_id = ? as mine from files f left join users u on u.id = f.user_id
         where f.kind = ? and f.record_id = ? order by f.id`, user.id, kind, id),
       remarks: await all(`select r.id, r.at, coalesce(u.name, r.by_name) as by, r.body, r.shared, r.user_id = ? as mine from remarks r left join users u on u.id = r.user_id
         where r.kind = ? and r.record_id = ? order by r.id`, user.id, kind, id),
       approvals: await all(`select a.at, u.name as by, a.step, a.note, a.void from approvals a join users u on u.id = a.user_id
         where a.kind = ? and a.record_id = ? order by a.id`, kind, id),
-      history: await historyOf(kind, id),
+      history,
       ...(await extra(kind).page?.(row, user)),
     };
   }
@@ -354,14 +387,16 @@ function records({ all, get, run, workAtStart }, special) {
     const before = (await all("select distinct user_id as id from remarks where kind = ? and record_id = ? and user_id is not null", kind, id)).map((r) => r.id);
     await run("insert into remarks (kind, record_id, user_id, body, shared) values (?, ?, ?, ?, ?)", kind, id, user.id, body, shared);
     const area = new Set(await peopleWith(k.area, 1));
-    const people = (await all("select id, name from users where active")).filter((p) => area.has(p.id) || (k.own && row[k.own] === p.id));
-    const named = S.mentions(body, people.map((p) => p.name)).map((m) => people.find((p) => p.name === m.name).id);
+    const active = await all("select id, name from users where active");
+    const people = active.filter((p) => area.has(p.id) || (k.own && row[k.own] === p.id));
+    const meant = S.mentions(body, active.map((p) => p.name)).map((m) => active.find((p) => p.name === m.name));
+    const named = meant.filter((p) => people.includes(p)).map((p) => p.id);
     const others = [row.createdBy, ...(k.who ?? []).map((name) => row[name]), k.own && row[k.own], ...before].filter((p) => p && !named.includes(p) && people.some((x) => x.id === p));
     await tell(named, "mention", kind, id, row[k.title], body);
     await tell(others, "comment", kind, id, row[k.title], body);
     await extra(kind).afterRemark?.(row, { user, body, shared });
     await touched();
-    return { id };
+    return { id, missed: [...new Set(meant.filter((p) => !people.includes(p)).map((p) => p.name))] };
   }
   async function removeRemark(user, id) {
     const found = await get("select kind, record_id as record, user_id as by from remarks where id = ?", id);
@@ -397,7 +432,7 @@ function records({ all, get, run, workAtStart }, special) {
     }
     const rows = await all(`select a.id, a.at, coalesce(u.name, a.by_name) as by, a.area, a.kind, a.record_id as record, a.title, a.what, a.changes, a.note
       from audit a left join users u on u.id = a.user_id where ${where.join(" and ")} order by a.id desc limit ${PAGE + 1}`, ...values);
-    return { rows: rows.slice(0, PAGE), more: rows.length > PAGE };
+    return { rows: rows.slice(0, PAGE), more: rows.length > PAGE, names: await names(rows.flatMap((row) => inChanges(row.kind, [row]))) };
   }
 
   /* What was deleted before then goes for good, with everything on it, once nothing points to it any more. */
@@ -413,7 +448,7 @@ function records({ all, get, run, workAtStart }, special) {
   /* ---- Settings that admins make for everyone. Until then, what the code that asks says. ---- */
   const setting = async (key, otherwise) => (await get("select value from settings where key = ?", key))?.value ?? otherwise;
 
-  return { become, asServer, asPerson, openForFiles, clearRecords, touched, work: () => work, tell, peopleWith, list, names, find, one, page, save, put, remove, putBack, act, waiting, addRemark, removeRemark, log, setting };
+  return { become, asServer, asPerson, openForFiles, clearRecords, touched, work: () => work, tell, peopleWith, list, exported, names, find, one, page, save, put, remove, putBack, act, waiting, addRemark, removeRemark, log, setting };
 }
 
 module.exports = { records, snake, noAccess, notHere, known };
