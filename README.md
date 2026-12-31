@@ -114,7 +114,8 @@ It runs on [Vercel](https://vercel.com), and keeps its data in [Supabase](https:
      for sending email, and it can be added later
    - `ANTHROPIC_API_KEY`: optional, for the [assistant](#assistant) to write with AI. It can be added later
 3. **Deploy**, then open the address Vercel gives you. Enter the setup code, and you have the first admin account. Add
-   everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in.
+   everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in. If you
+   have a [starter file](#a-starter-file), load it under **Settings**.
 
 After this, every push to `main` deploys by itself. The tables are made, and later brought up to date, by the tracker.
 
@@ -124,6 +125,23 @@ After this, every push to `main` deploys by itself. The tables are made, and lat
 - **Plans.** Vercel's free Hobby plan is for personal, non-commercial use; a business needs Pro. Supabase's free plan has
   500 MB for the database and 5 GB of traffic a month, and pauses a project after a week without use. The daily backup counts
   as use.
+
+## A starter file
+
+What is private to the company, like its markets, products and first pay plan, can be kept out of the code in a JSON file
+that an admin loads under **Settings**, **Load a starter file**. Each record goes through the same checks as one typed in, so
+a file approves nothing: products come in as proposed and pay plans as drafts. What is there already, by name, is skipped,
+so loading it twice is harmless.
+
+```json
+{
+  "settings": { "firstDay": "2027-01-04" },
+  "markets": [{ "name": "Bakeries", "rank": 1, "about": "What they need from us" }],
+  "products": [{ "name": "Order book", "rank": 1, "horizon": "now", "market": "Small bakeries", "problem": "…", "offer": "…" }],
+  "pay_plans": [{ "title": "Project sharing", "basis": "net", "commission": 5, "commissionOn": "gross", "shares": { "company": 100 } }],
+  "goals": [{ "title": "Ten clients", "year": 2027, "category": "clients", "measure": "won", "target": { "n": 10, "unit": "number" } }]
+}
+```
 
 ## Run it on a computer
 
