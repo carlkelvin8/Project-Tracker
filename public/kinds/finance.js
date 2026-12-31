@@ -6,7 +6,7 @@
   const { text, long, person, date, money, choice, project, ref, number } = K.fields;
 
   K.EXPENSE_CATEGORIES = [["salary", "Salaries"], ["contractor", "Contractors"], ["tools", "Software and AI tools"], ["hosting", "Hosting and domains"], ["rent", "Office and utilities"],
-    ["marketing", "Marketing and ads"], ["equipment", "Equipment"], ["travel", "Travel and meetings"], ["taxes", "Taxes and government fees"], ["share", "Profit share and commissions"], ["other", "Other"]];
+    ["marketing", "Marketing and ads"], ["equipment", "Equipment"], ["travel", "Travel and meetings"], ["taxes", "Taxes and government fees"], ["share", "Profit share (paid from share-outs)"], ["other", "Other"]];
   K.REVENUE_TYPES = [["project", "Project payment"], ["maintenance", "Monthly maintenance"], ["subscription", "Subscription"], ["product", "Product sale"], ["other", "Other income"]];
   K.ACCOUNT_KINDS = [["bank", "Bank"], ["cash", "Cash"], ["ewallet", "E-wallet"], ["reserve", "Reserve"]];
   const METHODS = [["bank", "Bank transfer"], ["ewallet", "E-wallet"], ["cash", "Cash"], ["check", "Check"], ["card", "Card"], ["other", "Other"]];
@@ -88,7 +88,8 @@
         category: choice("Category", K.EXPENSE_CATEGORIES, { start: "other" }), amount: money("Amount", { required: true }), spentOn: date("Date", { required: true }),
         vendor: text("Paid to", { max: 120 }), status: choice("State", [["draft", "Draft"], ["waiting", "Waiting for approval", "warn"], ["approved", "Approved", "look"], ["paid", "Paid", "good"], ["rejected", "Rejected", "bad"], ["reversed", "Reversed", "bad"]], { start: "draft", flow: true }),
         projectId: project("Project"), accountId: ref("Paid from", "accounts"), toolId: ref("Tool or service", "tools"),
-        approvedBy: person("Approved by", { set: true, missing: "Not yet", sample: null }), paidOn: date("Paid on", { set: true, missing: "Not yet", sample: null }), about: long("Notes"),
+        approvedBy: person("Approved by", { set: true, missing: "Not yet", sample: null }), paidOn: date("Paid on", { set: true, missing: "Not yet", sample: null }),
+        payoutId: ref("Payout", "pay_payouts", { set: true, hide: true, sample: null }), about: long("Notes"),
       },
       facts: ["category", "amount", "spentOn", "vendor", "status", "projectId", "approvedBy", "paidOn"], factsMore: ["accountId", "toolId"],
       tabs: [["Notes", ["about"]], ["Linked", ["toolId", "accountId"]]],

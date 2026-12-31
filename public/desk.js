@@ -428,6 +428,8 @@
     const f = K.KINDS[kind]?.fields[camel(column)];
     if (K.isEmpty(value)) return "nothing";
     if (!f) return typeof value === "object" ? JSON.stringify(value) : String(value);
+    /* The log keeps only the start of a long list, as text, so it cannot be read as one. */
+    if (typeof value === "string" && ["people", "many", "lines", "custom"].includes(f.type)) return f.type === "custom" ? "a new version" : "a long list";
     if (f.type === "person") return personName(value);
     if (f.type === "people") return listed(value.map(personName));
     if (f.type === "choice") return K.label(f.of, value);

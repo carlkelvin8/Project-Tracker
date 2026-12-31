@@ -183,19 +183,19 @@ test("monthly invoices are drafted once for agreements in force and subscription
   await issued(peso(10000), { dueOn: day(40) });
   const rent = await expense({ title: "Office", category: "rent", amount: peso(7000) });
   await paid(rent);
-  const shared = await expense({ title: "Share", category: "share", amount: peso(500) });
-  await paid(shared);
+  /* A share of profit is never typed in here: it is paid from its share-out. */
+  await refused(400, /share-out/, cfo, "POST", "/api/records/expenses", { title: "Share", category: "share", amount: peso(500), spentOn: day(0) });
   const money = await read(cfo, "money", `by=month`);
   assert.equal(money.mrr, peso(8000));
   assert.equal(money.owed, peso(50000));
-  assert.deepEqual([money.over.collected.at(-1), money.over.spent.at(-1)], [peso(5000), peso(7000)], "shares are not spending");
+  assert.deepEqual([money.over.collected.at(-1), money.over.spent.at(-1)], [peso(5000), peso(7000)]);
   assert.equal(money.late.length, 1);
   assert.equal(money.drafts, 1);
 
   const reports = await read(cfo, "money-reports", "by=month");
   assert.deepEqual(reports.current.revenue, [{ name: "maintenance", amount: peso(5000) }]);
-  assert.deepEqual(reports.current.expenses.map((e) => e.name).sort(), ["rent", "share"]);
-  assert.equal(reports.flow.at(-1).closing, peso(100000) + peso(5000) - peso(7500));
+  assert.deepEqual(reports.current.expenses.map((e) => e.name), ["rent"]);
+  assert.equal(reports.flow.at(-1).closing, peso(100000) + peso(5000) - peso(7000));
   assert.equal(reports.flow.at(-1).in, peso(5000));
   /* The next months expect what is billed every month, and what is invoiced and unpaid, and nothing from the pipeline. */
   const [now, next] = reports.ahead;

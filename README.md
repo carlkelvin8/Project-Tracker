@@ -67,6 +67,12 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   that need a second person, and clients' subscriptions. Monthly invoices for agreements and subscriptions are drafted by
   themselves. Profit and loss on money that moved, cash by month, and a six-month forecast that keeps what is expected
   apart from what came in. Invoices print or save as PDF; they are not official BIR receipts
+- **Profit sharing**: plans that set the percent of each pool (developers, project management, QA, support, marketing and
+  what the company keeps) and the commission, cut from net profit or gross revenue, and approved by two executives before
+  they count. A share-out takes what a project collected less what it cost, each payment and cost counted once, suggests
+  who worked on it, and splits each pool by weight. Once another executive approves it, everyone in it sees how it came
+  about and their own part. A payout is paid only with a signed agreement on file, is recorded as an expense, and is owed
+  again if that expense is reversed
 - **Sales**: businesses and contacts by market, a pipeline from the first prospect to onboarding, who has to be followed up
   with on which day, and everything that was said. A won deal starts its project with the onboarding tasks. Prospects can
   come from a spreadsheet, and results are shown by day, week, month, quarter or year

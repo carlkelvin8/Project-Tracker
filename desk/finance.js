@@ -79,6 +79,9 @@ module.exports = (t) => {
     },
     payments: { before: async (row, { old }) => { if (!old) await fillPayment(row); } },
     expenses: {
+      before: (row) => {
+        if (row.category === "share") throw new Refused(400, "A share of profit is paid from its share-out, under Profit sharing.", { field: "category" });
+      },
       steps: {
         approve: (next, { user }) => { next.approvedBy = user.id; },
         reject: (next) => { next.approvedBy = null; },
@@ -87,6 +90,9 @@ module.exports = (t) => {
       },
     },
     tools: {
+      before: (row) => {
+        if (row.category === "share") throw new Refused(400, "A share of profit is not a tool or service.", { field: "category" });
+      },
       steps: {
         /* One payment of an approved tool: an expense, paid right away when it costs about what was approved */
         charge: async (next, { user, old, asked }) => {
@@ -231,6 +237,11 @@ module.exports = (t) => {
         ) as x`, end, start, month, end, month)).n;
     }
     rows.get(months[0]).approved = (await get("select coalesce(sum(amount), 0)::float8 as n from expenses where deleted_at is null and status = 'approved'")).n;
+    /* Shares of profit that are approved and not yet paid, in the month they are due, for those who may see them */
+    for (const share of await all("select due_on::text as due, amount::float8 as amount from pay_payouts where deleted_at is null and status = 'due'")) {
+      const row = within(share.due);
+      if (row) row.approved += share.amount;
+    }
     const horizon = S.addDays(monthsLater(first, 6), -1);
     for (const tool of await all("select amount::float8 as amount, every, next_on::text as \"nextOn\" from tools where deleted_at is null and status = 'active'")) {
       for (let day = tool.nextOn; day <= horizon; day = monthsLater(day, MONTHS[tool.every])) within(day).tools += tool.amount;
@@ -275,7 +286,7 @@ module.exports = (t) => {
   };
 
   return {
-    kinds, counts, gauges, everyDay,
+    kinds, counts, gauges, everyDay, inAccount,
     reads: { money, "money-reports": reports, "invoice-print": invoicePrint, "subscription-stats": subscriptionStats },
     writes: { "draft-invoices": draftMonth },
   };

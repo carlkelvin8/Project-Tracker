@@ -5,6 +5,7 @@
    A kind has:
      area      whose rights count for it. `own` names the field with the person who can always see and change theirs, and `also`
                fields with others who can change it
+     open      true when anyone may open its list, and `sees` says which ones they see
      sees      (me, row) => whether someone with a right to its area sees this one, when that is not all of them
      home      the area of the menu in which its pages are, when that is another one
      calendar  what puts it on the company's calendar: { on, until, name of the group, tone, what: a field that says
@@ -15,6 +16,9 @@
      actions   steps from one status to the next. A field with `flow` changes only through these
      sealed    statuses in which it cannot be changed any more
      waits     statuses in which it waits for someone who can approve
+     approvers how many different people have to approve it, when more than one
+     takes     kinds that go with it when it is deleted, and come back with it
+     parentStates  the states of what it belongs to in which one can be added on that page
      needs     the level it takes to add or change one, when that is not 2
      personal  only whoever `own` names can change it, whatever others may do in its area
      led       the field with its department. Whoever leads that one sees it and can approve it
@@ -210,8 +214,8 @@
   const leads = (me, kind, row) => Boolean(kind.led && row && me.leads?.includes(row[kind.led]));
   const helps = (me, kind, row) => isOwn(me, kind, row) || Boolean(kind.also?.some((name) => row?.[name] === me.id));
   /* Whether there is anything for them in the list at all */
-  const canOpen = (me, key) => level(me, KINDS[key].area) >= 1 || Boolean(KINDS[key].own);
-  const canSee = (me, key, row) => (level(me, KINDS[key].area) >= 1 || isOwn(me, KINDS[key], row) || leads(me, KINDS[key], row)) && (KINDS[key].sees?.(me, row) ?? true);
+  const canOpen = (me, key) => level(me, KINDS[key].area) >= 1 || Boolean(KINDS[key].own || KINDS[key].open);
+  const canSee = (me, key, row) => (level(me, KINDS[key].area) >= 1 || KINDS[key].open || isOwn(me, KINDS[key], row) || leads(me, KINDS[key], row)) && (KINDS[key].sees?.(me, row) ?? true);
   const needs = (kind) => kind.needs ?? 2;
   const canAdd = (me, key) => !KINDS[key].only && !KINDS[key].picked && (level(me, KINDS[key].area) >= needs(KINDS[key]) || Boolean(KINDS[key].own));
   function canChange(me, key, row) {
@@ -252,6 +256,7 @@
     require("./kinds/quality.js");
     require("./kinds/support.js");
     require("./kinds/finance.js");
+    require("./kinds/pay.js");
     require("./kinds/sales.js");
     require("./kinds/marketing.js");
     require("./kinds/email.js");

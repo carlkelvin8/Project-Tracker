@@ -215,7 +215,9 @@ function records({ all, get, run, workAtStart }, special) {
     const k = K.KINDS[kind];
     const parts = {};
     for (const [part, by, sort] of k.parts ?? []) {
-      if (K.canOpen(user, part)) parts[part] = await list(user, part, new Map([[by, id], ["sort", sort ?? ""]]), K.KINDS[part].most ?? 100);
+      if (!K.canOpen(user, part)) continue;
+      parts[part] = await list(user, part, new Map([[by, id], ["sort", sort ?? ""]]), K.KINDS[part].most ?? 100);
+      if (K.KINDS[part].parentStates && !K.KINDS[part].parentStates.includes(row.status)) parts[part].can = { add: false };
     }
     const history = await historyOf(kind, id);
     return {
@@ -336,7 +338,7 @@ function records({ all, get, run, workAtStart }, special) {
     if (!K.canRemove(user, kind, row)) throw k.remove === false || k.sealed?.includes(row.status) ? new Refused(409, k.keepWords ?? `This ${k.one} is kept, so it cannot be deleted.`) : noAccess();
     const used = [];
     await asServer(async () => {
-      for (const { kind: from, column } of K.pointers(kind)) {
+      for (const { kind: from, column } of K.pointers(kind).filter((p) => !k.takes?.includes(p.kind))) {
         const { n } = await get(`select count(*)::integer as n from ${from} where ${column} = ? and deleted_at is null`, id);
         if (n) used.push(`${n} ${n === 1 ? K.KINDS[from].one : K.KINDS[from].many}`);
       }
@@ -344,6 +346,10 @@ function records({ all, get, run, workAtStart }, special) {
     if (used.length) throw new Refused(409, `${listed(used)} still belong${used.length === 1 && used[0].startsWith("1 ") ? "s" : ""} to this ${k.one}. Delete or move ${used.length === 1 && used[0].startsWith("1 ") ? "it" : "those"} first.`);
     await extra(kind).beforeRemove?.(row, { user });
     await run(`update ${kind} set deleted_at = now(), version = version + 1 where id = ?`, id).catch(refusal(k));
+    /* What goes with it: deleted at the same moment, so that putting it back brings them too */
+    for (const { kind: part, column } of K.pointers(kind).filter((p) => k.takes?.includes(p.kind))) {
+      await run(`update ${part} set deleted_at = now(), version = version + 1 where ${column} = ? and deleted_at is null`, id).catch(refusal(K.KINDS[part]));
+    }
     await asServer(() => run("delete from notices where about = ? and record_id = ?", kind, id));
     await extra(kind).always?.();
     await touched();
@@ -351,8 +357,12 @@ function records({ all, get, run, workAtStart }, special) {
   }
   async function putBack(user, kind, id) {
     const row = await one(user, kind, id, { gone: true });
+    const k = K.KINDS[kind];
     if (!K.canChange(user, kind, row)) throw noAccess();
-    await run(`update ${kind} set deleted_at = null, version = version + 1 where id = ?`, id).catch(refusal(K.KINDS[kind]));
+    for (const { kind: part, column } of K.pointers(kind).filter((p) => k.takes?.includes(p.kind))) {
+      await run(`update ${part} set deleted_at = null, version = version + 1 where ${column} = ? and deleted_at = (select deleted_at from ${kind} where id = ?)`, id, id).catch(refusal(K.KINDS[part]));
+    }
+    await run(`update ${kind} set deleted_at = null, version = version + 1 where id = ?`, id).catch(refusal(k));
     await extra(kind).always?.();
     await touched();
     return { id };
@@ -402,8 +412,10 @@ function records({ all, get, run, workAtStart }, special) {
   async function waiting(user) {
     const kinds = Object.keys(K.KINDS).filter((kind) => K.waitsIn(kind).length && !K.KINDS[kind].queue && K.level(user, K.KINDS[kind].area) >= 3);
     if (!kinds.length) return [];
+    /* Where two have to approve, it no longer waits for the one who did. */
+    const done = (kind) => (K.KINDS[kind].approvers ? ` and not exists (select 1 from approvals a where a.kind = '${kind}' and a.record_id = ${kind}.id and a.user_id = ${Number(user.id)} and a.step = 'Approved' and not a.void)` : "");
     return all(`select w.*, u.name as by from (${kinds.map((kind) => `select '${kind}' as kind, id, ${snake(K.KINDS[kind].title)} as name, status, updated_at as since, created_by from ${kind}
-      where deleted_at is null and status = any (string_to_array('${K.waitsIn(kind).join(",")}', ','))`).join(" union all ")}) w left join users u on u.id = w.created_by order by w.since limit 200`);
+      where deleted_at is null and status = any (string_to_array('${K.waitsIn(kind).join(",")}', ','))${done(kind)}`).join(" union all ")}) w left join users u on u.id = w.created_by order by w.since limit 200`);
   }
 
   /* ---- Comments ---- */
