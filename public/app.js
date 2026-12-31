@@ -192,8 +192,10 @@
   /* "Ana gave you [Payroll]", or "[Payroll] waits for your approval": the words before the name, and those after it */
   function noticeWords(n) {
     if (n.kind === "due") return ["Reminder: ", ""];
-    const by = { assigned: "gave you", mention: "mentioned you in", comment: "commented on", decided: "decided on" }[n.kind];
-    return by && n.by ? [`${n.by} ${by} `, ""] : ["", { waiting: " waits for your approval", assigned: " is yours" }[n.kind] ?? ""];
+    if (n.kind === "soon") return ["", " starts in a few minutes"];
+    if (n.kind === "news") return ["New: ", ""];
+    const by = { assigned: "gave you", mention: "mentioned you in", comment: "commented on", decided: "decided on", invited: "invited you to", moved: "moved" }[n.kind];
+    return by && n.by ? [`${n.by} ${by} `, ""] : ["", { waiting: " waits for your approval", assigned: " is yours", invited: ": you are in it", moved: " was moved" }[n.kind] ?? ""];
   }
   const noticeText = (n) => noticeWords(n).join(`"${noticeName(n)}"`);
   /* Says so where people are working, unless something they may want to undo is showing. */
@@ -235,7 +237,7 @@
             <span>${n.seen ? "" : '<span class="sr-only">Unread. </span>'}${noticeWords(n).map(esc).join(`<b>${esc(noticeName(n))}</b>`)}</span>
             <time datetime="${esc(n.at)}">${esc(whenText(n.at))}</time>
             ${n.comment ? `<q>${commentHtml(n.comment, names())}</q>` : ""}</button></li>`).join("")}</ul>`
-        : '<p class="blank">Nothing yet. You will hear about it here when someone gives you something to do, writes @ and your name in a comment, comments on what is yours, or needs your approval, and when something of yours is due.</p>'}`;
+        : '<p class="blank">Nothing yet. You will hear about it here when someone gives you something to do, writes @ and your name in a comment, comments on what is yours, invites you to a meeting, or needs your approval, when there is news, and when something of yours is due.</p>'}`;
   }
   const names = (project = {}) => state.people.filter((p) => p.active && S.canSee(p, project)).map((p) => p.name);
 

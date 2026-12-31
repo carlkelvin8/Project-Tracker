@@ -36,6 +36,8 @@ test("for every kind and position, the database allows what the rules say, and n
   const people = (await db.read((x) => x.users())).filter((p) => p.name.startsWith("Person"));
   const ids = {};
   for (const kind of Object.keys(K.KINDS)) ids[kind] = await db.write((x) => sample(x, kind));
+  const rows = {};
+  for (const kind of Object.keys(K.KINDS)) rows[kind] = (await show(admin, kind, ids[kind])).row;
   let checks = 0;
   for (const person of people) {
     const me = await db.read((x) => x.userAgain(person));
@@ -46,8 +48,9 @@ test("for every kind and position, the database allows what the rules say, and n
         const level = K.level(me, k.area);
         const own = Boolean(k.own);
         const where = `${me.name}, ${kind}`;
-        assert.equal((await x.all(`select 1 from ${kind} where id = ?`, ids[kind])).length, level >= 1 ? 1 : 0, `${where}: see`);
-        assert.equal((await x.all(`update ${kind} set updated_at = now() where id = ? returning id`, ids[kind])).length, level >= (k.needs ?? 2) && !k.fixed ? 1 : 0, `${where}: change`);
+        const sees = K.canSee(me, kind, rows[kind]);
+        assert.equal((await x.all(`select 1 from ${kind} where id = ?`, ids[kind])).length, sees ? 1 : 0, `${where}: see`);
+        assert.equal((await x.all(`update ${kind} set updated_at = now() where id = ? returning id`, ids[kind])).length, sees && level >= (k.needs ?? 2) && !k.fixed ? 1 : 0, `${where}: change`);
         assert.deepEqual([K.canOpen(me, kind), K.canAdd(me, kind)], [level >= 1 || own, !k.only && !k.picked && (level >= (k.needs ?? 2) || own)], where);
         checks += 2;
       }

@@ -5,10 +5,9 @@
   const K = window.Kinds;
   const D = window.Desk;
   const C = window.Chart;
-  const { esc, plural, whenText, groupBy } = window.UI;
+  const { esc, plural, whenText, timeText, groupBy } = window.UI;
   const { channel: channelOf, status: stateOf } = K.KINDS.content.fields;
   const toneOf = (row) => (row.postAt && !["posted", "dropped"].includes(row.status) && Date.parse(row.postAt) < Date.now() ? "late" : `tone-${stateOf.of.find(([key]) => key === row.status)[2] ?? "plain"}`);
-  const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: K.ZONE });
 
   /* ---- The calendar ---- */
   function calendarView(route) {
@@ -18,7 +17,7 @@
       add: K.canAdd(D.app.me, "content") && ((day, spoken) => `data-act="new-record" data-kind="content" data-preset='${JSON.stringify({ postAt: K.momentAt(`${day}T09:00`) })}' aria-label="Plan something for ${spoken}"`),
       on: ({ rows }) => {
         const days = groupBy(rows.filter((r) => r.status !== "dropped"), (r) => K.dayOf(r.postAt));
-        return (day) => (days.get(day) ?? []).map((r) => `<a class="event ${toneOf(r)}" href="${D.hrefOf("content", r.id)}"><small>${esc(K.label(channelOf.of, r.channel))}, ${esc(clock(r.postAt))}</small> ${esc(r.title)}<span class="sr-only">, ${esc(K.label(stateOf.of, r.status))}</span></a>`).join("");
+        return (day) => (days.get(day) ?? []).map((r) => `<a class="event ${toneOf(r)}" href="${D.hrefOf("content", r.id)}"><small>${esc(K.label(channelOf.of, r.channel))}, ${esc(timeText(r.postAt))}</small> ${esc(r.title)}<span class="sr-only">, ${esc(K.label(stateOf.of, r.status))}</span></a>`).join("");
       },
       key: [...stateOf.of.filter(([key]) => key !== "dropped").map(([, name, tone]) => [name, tone]), ["Late", "bad"]],
     });

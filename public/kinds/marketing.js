@@ -23,7 +23,7 @@
       tabs: [["What is in it for them", ["message"]], ["Who should see it", ["audience", "marketId"]], ["What it should bring", ["aimInquiries", "aimLeads", "aimMeetings", "aimWon"]]],
       columns: ["name", "kind", "status", "channels", "startOn", "endOn", "ownerId"], partColumns: ["name", "kind", "status", "startOn", "endOn", "ownerId"], filters: ["status", "kind", "productId", "ownerId"], sort: "-startOn", tabbed: true, tasks: true,
       parts: [["content", "campaignId", "postAt"], ["deals", "campaignId", "-id"]], stages: ["draft", "waiting", "approved", "done"],
-      empty: "A campaign is a few weeks of posts and emails with one message. What it brings in is counted from the deals.",
+      calendar: { on: "startOn", until: "endOn", name: "Campaigns", tone: "plain", hide: ["stopped"], off: true }, empty: "A campaign is a few weeks of posts and emails with one message. What it brings in is counted from the deals.",
       actions: {
         ...K.approval("approved", ["draft"]),
         finish: { label: "Finish it", from: ["approved"], to: "done", main: true, note: "What you would do the same way again, and what not" },
@@ -48,7 +48,7 @@
       facts: ["channel", "format", "postAt", "ownerId", "campaignId", "productId", "status"], factsMore: ["postedAt", "link", "fromId"], tabs: [["Text", ["words"]], ["What it should do", ["brief"]]],
       columns: ["title", "channel", "campaignId", "postAt", "ownerId", "status"], partColumns: ["title", "channel", "postAt", "ownerId", "status"], columnsMore: { engaged: { name: "engaged", label: "Engagement", type: "number" } },
       filters: ["status", "channel", "campaignId", "ownerId"], sort: "postAt", search: ["title", "words"], board: "status", card: ["channel", "postAt", "ownerId"], stages: ["idea", "writing", "waiting", "approved", "posted"], tasks: true,
-      parts: [["content", "fromId", "-id", "Made from this"]], filesName: "Pictures and videos", empty: "Ideas for posts. Each is made, approved, posted on its day, and then counted.",
+      parts: [["content", "fromId", "-id", "Made from this"]], calendar: { on: "postAt", name: "Posts", tone: "plain", hide: ["dropped"], off: true }, filesName: "Pictures and videos", empty: "Ideas for posts. Each is made, approved, posted on its day, and then counted.",
       actions: {
         start: { label: "Start making it", from: ["idea"], to: "writing", main: true },
         ...K.approval("approved", ["idea", "writing"]),

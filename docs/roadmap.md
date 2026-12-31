@@ -16,7 +16,7 @@ comes before what it needs later.
 | 6 | Sales | The first prospects are written to in January | Done |
 | 7 | Marketing | Its results are counted from sales | Done |
 | 8 | Cold email | Needs contacts, templates and approval | Done |
-| 9 | Announcements, meetings, calendar | Weekly meetings start on the first day | |
+| 9 | Announcements, meetings, calendar | Weekly meetings start on the first day | Done |
 | 10 | Daily and weekly reports | From the first week | |
 | 11 | Goals | Counted from the records of the steps above | |
 | 12 | Projects: ownership, plans, risks, dependencies | Before new client work is taken on | |

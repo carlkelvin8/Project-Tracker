@@ -36,7 +36,7 @@ async function restore(db, file) {
 async function start(db) {
   const setupCode = process.env.SETUP_CODE || crypto.randomBytes(6).toString("hex");
   const empty = await db.read((t) => t.isEmpty()); /* Also shows now, not later, if the database cannot be reached. */
-  const { handler, sending } = createApp({ db, setupCode });
+  const { handler, tick } = createApp({ db, setupCode });
   const server = http.createServer(handler);
   const host = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT) || 3000;
@@ -51,7 +51,7 @@ async function start(db) {
   }
   /* On Vercel, cron jobs do this. */
   const daily = () => db.daily().catch((error) => console.error(error));
-  const timers = [setInterval(daily, 3600e3), setInterval(() => sending.due().catch((error) => console.error(error)), 300e3)];
+  const timers = [setInterval(daily, 3600e3), setInterval(() => tick().catch((error) => console.error(error)), 300e3)];
   daily();
   const stop = () => {
     timers.forEach(clearInterval);

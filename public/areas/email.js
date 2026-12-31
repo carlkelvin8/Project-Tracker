@@ -11,11 +11,8 @@
   const asked = () => new URLSearchParams(location.hash.split("?")[1]);
   const { recipients, messages } = K.KINDS;
 
-  /* ---- Emails that were approved and are due go out: on working days by themselves, and in between whenever someone has the
-     tracker open, or right after something was approved ---- */
-  const letGo = () => D.app.api("GET", "/api/send").then((res) => res.sent && D.app.look());
-  setInterval(() => D.app?.me && !D.app.isGated() && !document.hidden && can(1) && letGo(), 300e3);
-  const afterStep = (name) => ["send", "approve", "resume", "check"].includes(name) && letGo();
+  /* What was just approved goes out at once when it is due. */
+  const afterStep = (name) => ["send", "approve", "resume", "check"].includes(name) && D.letGo();
 
   /* ---- An email as they get it. Words in braces that nobody could fill in stand out. ---- */
   const marked = (text) => D.linked(text).replace(/\{\w*\}/g, "<mark>$&</mark>");

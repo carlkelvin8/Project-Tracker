@@ -4,7 +4,7 @@ const K = require("../public/kinds.js");
 const { snake, dayIn } = require("./records.js");
 
 const LATE = 3; /* Days in which a reminder still goes out, for when the daily run was skipped */
-const words = (day, label) => `${label} ${new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}`;
+const words = (day, label, at) => `${label} ${at ? K.inWords(at) : new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}`;
 
 module.exports = (t) => {
   /* Notes them down, and gives those that nobody was reminded of yet. `rows` is a query for kind, id, field, day, before. */
@@ -21,11 +21,12 @@ module.exports = (t) => {
         const days = new Map(due.map((r) => [Number(r.id), r.day])); /* One reminder for each, even if two came together */
         if (!days.size) continue;
         const who = f.remindWho ?? [k.own ?? k.who[0]];
-        const rows = await t.all(`select id, ${snake(k.title)} as name, array_remove(array[${who.map(snake).join(", ")}], null) as people from ${kind}
+        const many = who.filter((name) => k.fields[name].type === "people").map((name) => ` || ${snake(name)}`).join("");
+        const rows = await t.all(`select id, ${snake(k.title)} as name, array_remove(array[${who.filter((name) => k.fields[name].type !== "people").map(snake).join(", ")}]::integer[]${many}, null) as people${f.type === "moment" ? `, ${snake(f.name)} as at` : ""} from ${kind}
           where id = any (array(select jsonb_array_elements_text(?::jsonb)::integer))`, JSON.stringify([...days.keys()]));
         for (const row of rows) {
           const people = row.people.length ? row.people : await t.peopleWith(k.area, 3); /* Nobody's yet, so those who can give it to someone */
-          await t.tell(people, "due", kind, row.id, row.name, words(days.get(row.id), f.reminds ?? f.label));
+          await t.tell(people, "due", kind, row.id, row.name, words(days.get(row.id), f.reminds ?? f.label, row.at));
         }
       }
     }

@@ -18,7 +18,7 @@
       },
       facts: ["topic", "ownerId", "backupId", "due", "status", "blocker"], tabs: [["What ready means", ["about"]], ["Document", ["proof", "link"]]],
       columns: ["title", "topic", "ownerId", "due", "status"], filters: ["topic", "ownerId", "status"], sort: "topic", showFinal: true, inline: true, board: "status", card: ["topic", "ownerId", "due"],
-      filesName: "Documents", tasks: true, empty: "List what has to be there before the first day, with someone who sees to each.",
+      calendar: { on: "due", name: "Checklist", tone: "warn", hide: ["done", "skipped"], off: true }, filesName: "Documents", tasks: true, empty: "List what has to be there before the first day, with someone who sees to each.",
     },
   }, {
     firstDay: date("The first day of operations", { area: "readiness", about: "The checklist counts down to it.", asks: "First day" }),

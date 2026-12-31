@@ -25,6 +25,8 @@
   }
   /* On the company's clock, for everyone the same */
   const whenText = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: window.Kinds.ZONE });
+  const timeText = (at) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: window.Kinds.ZONE });
+  const dayText = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   const sizeText = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 
   function commentHtml(comment, names) {
@@ -195,5 +197,5 @@
     return rows.map((row) => row.map((cell) => cell.trim())).filter((row) => row.some(Boolean));
   }
 
-  window.UI = { groupBy, $, esc, plural, options, listed, dateText, whenText, sizeText, commentHtml, monthName, monthHtml, csv, parseCsv, download, remember, picker, mentions };
+  window.UI = { groupBy, $, esc, plural, options, listed, dateText, whenText, timeText, dayText, sizeText, commentHtml, monthName, monthHtml, csv, parseCsv, download, remember, picker, mentions };
 })();

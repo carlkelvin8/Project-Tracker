@@ -21,6 +21,14 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Shared**: everyone signs in to the same projects, and sees changes within seconds. If two people edit the same task, both changes are kept; if they changed the same thing, the second is asked first
 - **Access**: a project is for everyone, or only for the people an admin picks. Admins see all of them
 - **Roles**: members can add and change projects and tasks. Admins can also delete projects, import backups and manage people
+- **News**: announcements and numbered memorandums, for everyone or for one department, with who has read them. A
+  memorandum goes out once someone who can approve says so. What was published does not change; it is withdrawn
+- **Meetings**: weekly, monthly and quarterly ones are planned once and put themselves on the calendar, where each can be
+  moved or cancelled. People say whether they come, and hear of it the day before and, while anyone has the tracker open, a
+  few minutes before. Then: who came, the minutes, the decisions, and what someone has to do, as ordinary tasks. What is
+  still open shows up at the next one. A meeting can also be only for those in it
+- **Company calendar**: meetings, holidays, who is away, milestones and launches, and if you like the checklist, campaigns
+  and posts
 - **Team**: departments, who holds which positions, and who answers for what, with someone who steps in for them. Each
   person's page shows everything with their name on it
 - **Rights** by position: nothing, see, change or approve, for each area of the company. Someone with several positions can

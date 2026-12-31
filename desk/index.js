@@ -4,16 +4,17 @@
      page(row, { user })      more to send with its page
      before, after            around saving
      steps, afterStep         around a step to another status, by the name of the step
+     words(row), quiet(row)   what people read under its name when they are told of it, and whether they are not
      aroundRestore            before a backup is restored; gives back what to do after, so that nothing starts that should not
    `everyDay` runs once a day.
    Under `counts` it says what can be counted from its records: see desk/period.js. `reads` and `writes` have what else the page asks for, at /api/more/ and their name: (user, input) => an answer. */
 "use strict";
 const { records } = require("./records.js");
 
-const MODULES = [require("./period.js"), require("./organization.js"), require("./reminders.js"), require("./readiness.js"), require("./products.js"), require("./sales.js"), require("./marketing.js"), require("./email.js")];
+const MODULES = [require("./period.js"), require("./organization.js"), require("./reminders.js"), require("./office.js"), require("./readiness.js"), require("./products.js"), require("./sales.js"), require("./marketing.js"), require("./email.js")];
 /* Tables that are not kinds of records, for backups. The first list comes back when a backup is restored in the app;
    the second stays as it is, like accounts, so that nobody gets back a right that was taken away. */
-const EXTRA = ["moves", "remarks", "approvals"];
+const EXTRA = ["moves", "remarks", "approvals", "receipts", "attendance"];
 const STAYS = ["positions", "rights", "holds", "settings"];
 
 function desk(t) {

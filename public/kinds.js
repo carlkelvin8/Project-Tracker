@@ -3,7 +3,12 @@
    No DOM in here or there, so Node can use them too.
 
    A kind has:
-     area      whose rights count for it. `own` names the field with the person who can always see and change theirs
+     area      whose rights count for it. `own` names the field with the person who can always see and change theirs, and `also`
+               fields with others who can change it
+     sees      (me, row) => whether someone with a right to its area sees this one, when that is not all of them
+     home      the area of the menu in which its pages are, when that is another one
+     calendar  what puts it on the company's calendar: { on, until, name of the group, tone, what: a field that says
+               what kind it is, who: whose it is, hide: states, off: only when asked }
      fields    what it holds; `title` names the field that stands for the whole record
      facts     the fields in the title block of the form; `tabs` has the rest, [name, fields] each
      columns   what its list shows; `filters`, `sort`, and `search` go with that
@@ -20,14 +25,15 @@
    A field with `when` matters only when that says so, with `hide` it shows only in the form, and with `secret` nobody sees what is typed.
    A longer text can have `inserts`: words to put in, as [word, what it is]. A choice with `pills` shows all it has at once.
    A choice with `locked` options reaches those, and leaves them, only through steps; the others can be chosen freely.
-   A field with `tell` lets the person in it know. `remind` has how many days before its date to do so, like [7, 0]. */
+   A field with `tell` lets the person in it know, as something that is theirs now, or as what `tell` says, like "invited". Fields in
+   `told` have more people who hear of steps. `remind` has how many days before its date to do so, like [7, 0]. */
 (function (root) {
   "use strict";
   const S = typeof require === "function" ? require("./store.js") : root.Store;
 
   /* ---- Rights: areas, and the levels a position can have in each ---- */
   const AREAS = [
-    ["company", "Team", "Announcements, meetings, documents, departments and responsibilities"],
+    ["company", "Company", "Announcements, meetings, the calendar, departments and responsibilities"],
     ["readiness", "Readiness", "The checklist for starting operations"],
     ["goals", "Goals", "Goals for the year and each quarter"],
     ["reports", "Reports", "Everyone's daily and weekly reports. People always see their own, and heads those of their department"],
@@ -77,6 +83,8 @@
   const ZONE = "Asia/Manila";
   const dayOf = (moment) => new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(moment));
   const today = () => dayOf(Date.now());
+  /* A moment in words, for what the server writes */
+  const inWords = (moment) => new Date(moment).toLocaleString("en-US", { timeZone: ZONE, dateStyle: "medium", timeStyle: "short" });
   /* A moment as a form shows it, like 2027-01-04T09:00, on the clock there; and back */
   const clockOf = (moment) => new Date(moment).toLocaleString("sv-SE", { timeZone: ZONE }).slice(0, 16).replace(" ", "T");
   function momentAt(clock) {
@@ -196,23 +204,25 @@
   /* ---- Who may do what with a record. The database has the same rules, in migrations/. ---- */
   const level = (me, area) => me.rights?.[area] ?? 0;
   const isOwn = (me, kind, row) => Boolean(kind.own && row && row[kind.own] === me.id);
+  const helps = (me, kind, row) => isOwn(me, kind, row) || Boolean(kind.also?.some((name) => row?.[name] === me.id));
   /* Whether there is anything for them in the list at all */
   const canOpen = (me, key) => level(me, KINDS[key].area) >= 1 || Boolean(KINDS[key].own);
+  const canSee = (me, key, row) => (level(me, KINDS[key].area) >= 1 || isOwn(me, KINDS[key], row)) && (KINDS[key].sees?.(me, row) ?? true);
   const needs = (kind) => kind.needs ?? 2;
   const canAdd = (me, key) => !KINDS[key].only && !KINDS[key].picked && (level(me, KINDS[key].area) >= needs(KINDS[key]) || Boolean(KINDS[key].own));
   function canChange(me, key, row) {
     const kind = KINDS[key];
     if (kind.only || kind.sealed?.includes(row.status)) return false;
-    return level(me, kind.area) >= needs(kind) || isOwn(me, kind, row);
+    return level(me, kind.area) >= needs(kind) || helps(me, kind, row);
   }
-  const canRemove = (me, key, row) => KINDS[key].remove !== false && canChange(me, key, row) && (!KINDS[key].removeWhile || KINDS[key].removeWhile.includes(row.status));
+  const canRemove = (me, key, row) => KINDS[key].remove !== false && canChange(me, key, row) && (level(me, KINDS[key].area) >= needs(KINDS[key]) || isOwn(me, KINDS[key], row)) && (!KINDS[key].removeWhile || KINDS[key].removeWhile.includes(row.status));
   function canAct(me, key, row, name) {
     const kind = KINDS[key];
     const action = kind.actions?.[name];
     if (!action || (action.from && !action.from.includes(row.status))) return false;
     if (action.when && !action.when(row)) return false;
     const needed = action.level ?? needs(kind);
-    return level(me, kind.area) >= needed || (needed < 3 && isOwn(me, kind, row)) || Boolean(action.who?.some((name) => row[name] === me.id));
+    return level(me, kind.area) >= needed || (needed < 3 && helps(me, kind, row)) || Boolean(action.who?.some((name) => row[name] === me.id));
   }
   const actionsFor = (me, key, row) => Object.keys(KINDS[key].actions ?? {}).filter((name) => canAct(me, key, row, name));
   /* The statuses in which a record waits for someone who can approve */
@@ -223,11 +233,12 @@
 
   const api = {
     AREAS, LEVELS, KINDS, SETTINGS, ZONE, add, approval, fields: { text, long, person, people, project, date, moment, money, number, percent, flag, link, email, phone, lines, choice, many, ref },
-    Wrong, clean, newRow, pointers, isEmpty, peso, parseMoney, dayOf, today, clockOf, momentAt, level, isOwn, canOpen, canAdd, canChange, canRemove, canAct, actionsFor, waitsIn, canSet, label: S.label,
+    Wrong, clean, newRow, pointers, isEmpty, peso, parseMoney, dayOf, today, inWords, clockOf, momentAt, level, isOwn, canOpen, canSee, canAdd, canChange, canRemove, canAct, actionsFor, waitsIn, canSet, label: S.label,
   };
   if (typeof module === "object" && module.exports) {
     module.exports = api;
     require("./kinds/company.js");
+    require("./kinds/office.js");
     require("./kinds/readiness.js");
     require("./kinds/products.js");
     require("./kinds/delivery.js");

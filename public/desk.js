@@ -11,6 +11,7 @@
        tools(route)                            more buttons above its list
        list(found)                             its own way to show it on the page of what it belongs to
        above(route)                            more between its heading and its filters
+       without(data)                           names of fields that its page leaves out, because one of the above shows them
        afterStep(name)                         what to do on this side after a step was taken */
   /* and to `overview` a function each, for what belongs on the first page of the tracker. */
   const D = (window.Desk = { areas: new Map(), more: {}, actions: {}, overview: [] });
@@ -21,7 +22,7 @@
   D.area = (key, group, pages, name = K.label(K.AREAS, key)) => D.areas.set(key, { key, group, name, pages });
   const GROUPS = ["Company", "Growth", "Delivery", "Money", "Admin"];
   const pagesOf = (area) => area.pages.filter((p) => (p.can ? p.can(app.me) : p.kind ? K.canOpen(app.me, p.kind) : K.level(app.me, area.key) >= 1));
-  const areaOf = (kind) => K.KINDS[kind].area;
+  const areaOf = (kind) => K.KINDS[kind].home ?? K.KINDS[kind].area;
   const hrefOf = (kind, id, query) => `#/${areaOf(kind)}/${kind}${id ? `/${id}` : ""}${query ? `?${query}` : ""}`;
   function routeOf(hash) {
     const [, key, page, id, query] = /^#\/([a-z]+)(?:\/([a-z_]+))?(?:\/(\d{1,9}))?(?:\?(.*))?$/.exec(hash) ?? [];
@@ -92,6 +93,11 @@
     return res;
   }
 
+  /* What the server does between its daily jobs, it does when someone has the tracker open: emails that were approved and are
+     due go out, and people hear of a meeting a few minutes before it starts. */
+  const letGo = () => app.api("GET", "/api/send").then((res) => res.sent && app.look());
+  setInterval(() => app?.me && !app.isGated() && !document.hidden && letGo(), 300e3);
+
   /* ---- Values ---- */
   const personOf = (id) => app.state.people.find((p) => p.id === id);
   const personName = (id) => personOf(id)?.name ?? "Someone who left";
@@ -118,8 +124,10 @@
         const project = app.state.projects.find((p) => p.id === value);
         return project ? `<a href="#/p/${esc(encodeURIComponent(value))}">${esc(project.name)}</a>` : '<span class="quiet-text">Hidden or deleted</span>';
       }
-      case "date": return k && isLate(k, f, row) ? `<span class="due late">Overdue, ${esc(dateText(value))}</span>` : esc(dateText(value));
-      case "moment": return k && isLate(k, f, row) ? `<span class="due late">Overdue, ${esc(whenText(value))}</span>` : esc(whenText(value));
+      case "date": case "moment": {
+        const words = esc((f.type === "date" ? dateText : whenText)(value));
+        return k && isLate(k, f, row) ? `<span class="due late">${esc(f.late ?? "Overdue")}, ${words}</span>` : words;
+      }
       case "money": return esc(K.peso(value));
       case "percent": return `${value}%`;
       case "number": return esc(value.toLocaleString());
@@ -309,7 +317,7 @@
       const facts = [...(k.facts ?? []), ...(k.factsMore ?? [])].map((name) => fieldOf(k, name)).filter((f) => f.name !== k.title && !f.hide && (!f.when || f.when(row)) && !(f.name === "status" && k.stages?.includes(row.status)))
         .map((f) => [f, show(f, row[f.name], names, k, row)]).filter(([f, html]) => html || f.missing);
       const parent = Object.values(k.fields).find((f) => f.parent && row[f.name]);
-      const texts = (k.tabs ?? []).flatMap(([, list]) => list).filter((name) => ![k.facts, k.factsMore].some((list) => list?.includes(name))).map((name) => k.fields[name]).filter((f) => !K.isEmpty(row[f.name]) && !f.hide);
+      const texts = (k.tabs ?? []).flatMap(([, list]) => list).filter((name) => ![k.facts, k.factsMore].some((list) => list?.includes(name))).map((name) => k.fields[name]).filter((f) => !K.isEmpty(row[f.name]) && !f.hide && !more.without?.(data).includes(f.name));
       const prose = texts.filter((f) => ["long", "lines", "custom"].includes(f.type));
       const small = texts.filter((f) => !prose.includes(f) && (row[f.name] !== false || f.no));
       /* With `tabbed`, what belongs to it is behind tabs, with room for the tables. */
@@ -323,15 +331,15 @@
         ${small.length ? `<dl class="small-facts">${small.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${show(f, row[f.name], names, k, row)}</dd></div>`).join("")}</dl>` : ""}
         ${more.sections?.(data) ?? ""}
         ${k.tabbed ? "" : parts.map(([part, by, , name]) => partHtml(part, by, data, name)).join("")}
-        ${k.tasks ? tasksHtml(k, row) : ""}`;
-      return `<nav class="crumbs" aria-label="Where this is"><a href="${hrefOf(k.key)}">${esc(D.areas.get(k.area)?.pages.find((p) => p.kind === k.key)?.name ?? title(k.many))}</a>
+        ${k.tasks ? tasksHtml(k, data) : ""}`;
+      return `<nav class="crumbs" aria-label="Where this is"><a href="${hrefOf(k.key)}">${esc(D.areas.get(areaOf(k.key))?.pages.find((p) => p.kind === k.key)?.name ?? title(k.many))}</a>
           ${parent ? show(parent, row[parent.name], names) : ""}</nav>
         <article class="record"><header class="plan blueprint"><h1>${esc(rowName(k, row))}</h1>${stagesHtml(k, row)}
           ${facts.length ? `<dl class="specs facts-block">${facts.map(([f, html]) => `<div${f.type === "many" ? ' class="wide"' : ""}><dt>${esc(f.label)}</dt><dd>${html || `<span class="none">${esc(f.missing)}</span>`}</dd></div>`).join("")}</dl>` : ""}
           <div class="actions">${row.can.change ? `<button type="button" class="btn sheet" data-act="edit-record" data-kind="${k.key}" data-id="${row.id}">Edit</button>` : ""}
             ${row.can.actions.filter((name) => !k.actions[name].hide).map((name) => `<button type="button" class="btn ${k.actions[name].main ? "sheet" : "outline"}" data-act="step" data-kind="${k.key}" data-id="${row.id}" data-step="${name}">${esc(k.actions[name].label)}</button>`).join("")}
             ${more.buttons?.(data) ?? ""}</div></header>
-          ${row.can.actions.some((name) => k.actions[name].level === 3) || !K.waitsIn(k.key).includes(row.status) ? "" : `<p class="alert soft">This waits for approval by someone who can approve in ${esc(k.area === "pay" ? "profit sharing" : D.areas.get(k.area).name.toLowerCase())}.</p>`}
+          ${row.can.actions.some((name) => k.actions[name].level === 3) || !K.waitsIn(k.key).includes(row.status) ? "" : `<p class="alert soft">This waits for approval by someone who can approve in ${esc(k.area === "company" ? "what is for the whole company" : K.label(K.AREAS, k.area).toLowerCase())}.</p>`}
           ${tabs}${open ? `<div class="one-column">${partHtml(open[0], open[1], data, open[3])}</div>` : `<div class="record-body"><div>${main}</div>
           <aside>${more.side?.(data) ?? ""}${filesHtml(k, data)}${remarksHtml(k, data)}${historyHtml(k, data)}</aside></div>`}</article>`;
     });
@@ -349,29 +357,32 @@
       ${found.rows.length ? (D.more[part]?.list?.(found, data) ?? tableHtml(k, found, { columns: k.partColumns ?? k.columns, without: by })) : `<p class="blank thin">${esc(heading ? "Nothing yet." : (k.partEmpty ?? `No ${k.many} yet.`))}</p>`}</section>`;
   }
   /* ---- A month, with what the server says is on its days. The month is in the address. ---- */
-  function monthView({ query }, { name, about, url, on, add, none, key, buttons = "" }) {
+  function monthView({ query }, { name, about, url, on, add, none, key, above = "", buttons = "" }) {
     const month = /^\d{4}-\d{2}$/.test(query.get("month") ?? "") ? query.get("month") : K.today().slice(0, 7);
     const days = S.monthDays(month);
     const turn = (n, words) => `<button type="button" class="btn quiet" data-act="turn-month" data-id="${n ? window.Period.step("month", `${month}-01`, n).slice(0, 7) : ""}">${words}</button>`;
     return `${head(name, about, `${buttons}${turn(-1, "Previous")}${turn(0, "This month")}${turn(1, "Next")}`)}
-      <div class="month-head"><h2 aria-live="polite">${esc(monthName(month))}</h2>${key ? `<ul class="legend">${key.map(([words, tone]) => `<li><i class="tone-${tone ?? "plain"}"></i>${esc(words)}</li>`).join("")}</ul>` : ""}</div>
+      ${above}<div class="month-head"><h2 aria-live="polite">${esc(monthName(month))}</h2>${key ? `<ul class="legend">${key.map(([words, tone]) => `<li><i class="tone-${tone ?? "plain"}"></i>${esc(words)}</li>`).join("")}</ul>` : ""}</div>
       ${withData(url(days[0], days.at(-1)), (data) => monthHtml(month, { now: K.today(), on: on(data), add, none }))}`;
   }
 
   /* ---- The tasks that belong to the records of an area, by who does them ---- */
-  function tasksView(area, about) {
-    const kinds = Object.values(K.KINDS).filter((k) => k.area === area).map((k) => k.key);
+  function tasksView(area, about, name = "Tasks") {
+    const kinds = Object.keys(K.KINDS).filter((kind) => areaOf(kind) === area);
     const tasks = app.state.tasks.filter((t) => t.status !== "done" && kinds.includes(t.source?.split(":")[0]));
     const people = [...groupBy(tasks, (t) => t.owner)].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b));
-    return `${head("Tasks", about)}${people.length ? people.map(([name, own]) => `<section class="part"><div class="head"><h2>${esc(name || "No one yet")} <small>${own.length}</small></h2></div>
+    return `${head(name, about)}${people.length ? people.map(([name, own]) => `<section class="part"><div class="head"><h2>${esc(name || "No one yet")} <small>${own.length}</small></h2></div>
       <ul class="rows">${own.sort((a, b) => (a.due || "9").localeCompare(b.due || "9")).map(app.taskRow).join("")}</ul></section>`).join("") : '<p class="blank">Nothing is open. Add tasks on the page of what they are for.</p>'}`;
   }
 
   /* What has to be done about it is a task on a project's board, so that people have one list of their work. */
-  function tasksHtml(k, row) {
+  function tasksHtml(k, { row, earlier }) {
     const source = `${k.key}:${row.id}`;
     const tasks = app.state.tasks.filter((t) => t.source === source);
-    return `<section class="part"><div class="head"><h2>Tasks ${tasks.length ? `<small>${tasks.length}</small>` : ""}</h2>
+    /* What is still open from the ones before it, like the last weekly meetings */
+    const left = earlier ? app.state.tasks.filter((t) => t.status !== "done" && earlier.some((id) => t.source === `${k.key}:${id}`)) : [];
+    return `${left.length ? `<section class="part"><div class="head"><h2>Still open from before <small>${left.length}</small></h2></div><ul class="rows">${left.map(app.taskRow).join("")}</ul></section>` : ""}
+      <section class="part"><div class="head"><h2>${esc(k.tasksName ?? "Tasks")} ${tasks.length ? `<small>${tasks.length}</small>` : ""}</h2>
       ${app.state.projects.length ? `<button type="button" class="btn quiet" data-act="new-task" data-status="todo" data-source="${source}">Add a task</button>` : ""}</div>
       ${tasks.length ? `<ul class="rows">${tasks.map(app.taskRow).join("")}</ul>` : `<p class="blank thin">${esc(app.state.projects.length ? "Nothing to do for this yet." : "Tasks belong to a project. Add a project first.")}</p>`}</section>`;
   }
@@ -564,7 +575,7 @@
       for (const area of D.areas.values()) if (pagesOf(area).length) groups.get(area.group).push(area);
       return new Map([...groups].filter(([, areas]) => areas.length));
     },
-    routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, gateHtml, monthView, tasksView, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
-    setting, bring, rowInSight, namesInSight, onInput, onChange, onSubmit, drawn, showCurrent, isLate, linked, rowName, fieldOf,
+    routeOf, view, listView, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, banner, gateHtml, monthView, tasksView, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
+    letGo, setting, bring, rowInSight, namesInSight, onInput, onChange, onSubmit, drawn, showCurrent, isLate, linked, rowName, fieldOf,
   });
 })();

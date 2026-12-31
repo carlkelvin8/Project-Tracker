@@ -208,7 +208,10 @@ function open(sql, { schema = "tracker", config = {} } = {}) {
     }
   }
 
-  return { read, write, note, setup, login, changePassword, recover, daily, close: () => sql.close() };
+  /* Every few minutes, while someone has the tracker open: tells people that a meeting is about to start */
+  const soon = async () => ((await read((t) => t.soonDue())) ? write((t) => t.remindSoon()) : 0);
+
+  return { read, write, note, setup, login, changePassword, recover, daily, soon, close: () => sql.close() };
 }
 
 /* Everything that can be done inside one transaction. In the SQL, each ? is the next argument. */

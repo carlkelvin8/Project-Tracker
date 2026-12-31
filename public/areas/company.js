@@ -138,7 +138,7 @@
     { key: "duties", name: "Responsibilities", kind: "duties" },
     { key: "departments", name: "Departments", kind: "departments" },
     { key: "rights", name: "Rights", view: rightsView },
-  ]);
+  ], "Team");
   D.area("log", "Admin", [{ key: "changes", name: "Changes", view: logView }]);
 
   Object.assign(D.actions, {

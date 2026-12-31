@@ -313,8 +313,12 @@ function records({ all, get, run, workAtStart }, special) {
   async function tellNew(user, kind, id, row, old) {
     const k = K.KINDS[kind];
     const before = (f) => [old?.[f.name] ?? []].flat();
-    const people = Object.values(k.fields).filter((f) => f.tell).flatMap((f) => [row[f.name] ?? []].flat().filter((p) => !before(f).includes(p)));
-    if (!k.quietWhile?.includes(row.status)) await tell(people, "assigned", kind, id, row[k.title]);
+    if (k.quietWhile?.includes(row.status) || extra(kind).quiet?.(row)) return;
+    const fields = Object.values(k.fields).filter((f) => f.tell);
+    for (const what of new Set(fields.map((f) => f.tell))) {
+      const people = fields.filter((f) => f.tell === what).flatMap((f) => [row[f.name] ?? []].flat().filter((p) => !before(f).includes(p)));
+      await tell(people, what === true ? "assigned" : what, kind, id, row[k.title], extra(kind).words?.(row));
+    }
   }
   async function remove(user, kind, id) {
     const row = await one(user, kind, id);
@@ -377,7 +381,7 @@ function records({ all, get, run, workAtStart }, special) {
     const k = K.KINDS[kind];
     if (K.waitsIn(kind).includes(row.status)) await tell(await peopleWith(k.area, 3), "waiting", kind, row.id, row[k.title], K.label(k.fields.status.of, row.status));
     else if (action.step || action.tell) {
-      const people = [row.createdBy, ...(k.who ?? []).map((name) => row[name]), k.own && row[k.own]];
+      const people = [row.createdBy, ...[...(k.who ?? []), ...(k.told ?? [])].flatMap((name) => row[name]), k.own && row[k.own]];
       await tell(people, "decided", kind, row.id, row[k.title], [action.done ?? K.label(k.fields.status.of, row.status), note].filter(Boolean).join(": "));
     }
   }
@@ -398,9 +402,8 @@ function records({ all, get, run, workAtStart }, special) {
     const shared = input.shared === true && Boolean(k.shares);
     const before = (await all("select distinct user_id as id from remarks where kind = ? and record_id = ? and user_id is not null", kind, id)).map((r) => r.id);
     await run("insert into remarks (kind, record_id, user_id, body, shared) values (?, ?, ?, ?, ?)", kind, id, user.id, body, shared);
-    const area = new Set(await peopleWith(k.area, 1));
-    const active = await all("select id, name from users where active");
-    const people = active.filter((p) => area.has(p.id) || (k.own && row[k.own] === p.id));
+    const active = await all("select id, name, role, level_in(?, id) as level from users where active", k.area);
+    const people = active.filter((p) => K.canSee({ ...p, rights: { [k.area]: p.level } }, kind, row));
     const meant = S.mentions(body, active.map((p) => p.name)).map((m) => active.find((p) => p.name === m.name));
     const named = meant.filter((p) => people.includes(p)).map((p) => p.id);
     const others = [row.createdBy, ...(k.who ?? []).map((name) => row[name]), k.own && row[k.own], ...before].filter((p) => p && !named.includes(p) && people.some((x) => x.id === p));

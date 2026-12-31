@@ -13,7 +13,7 @@
         status: choice("State", [["planned", "Planned"], ["doing", "On the way", "go"], ["done", "Reached", "good"], ["dropped", "Dropped"]], { start: "planned" }), about: long("What it takes"),
       },
       facts: ["productId", "projectId", "due", "ownerId", "status"], tabs: [["What it takes", ["about"]]], columns: ["title", "productId", "projectId", "ownerId", "due", "status"], partColumns: ["title", "ownerId", "due", "status"],
-      filters: ["productId", "projectId", "ownerId", "status"], sort: "due", inline: true, tasks: true, empty: "The points on the way that matter, for a product or a project, with a date for each.",
+      filters: ["productId", "projectId", "ownerId", "status"], sort: "due", inline: true, tasks: true, calendar: { on: "due", name: "Milestones and launches", tone: "look", hide: ["dropped"] }, empty: "The points on the way that matter, for a product or a project, with a date for each.",
     },
   });
 })(this);

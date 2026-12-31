@@ -80,6 +80,11 @@ async function sendParts(res, headers, parts) {
    `mail`: what talks to mail servers. Tests bring one that sends nothing. */
 function createApp({ db, setupCode, hosted = false, mail = require("./mail.js") }) {
   const sending = sendingWith({ db, mail });
+  /* What cannot wait for the daily job: meetings that start soon, and emails that were approved and are due */
+  async function tick() {
+    await db.soon();
+    return sending.due();
+  }
   const placeOf = (req) => (hosted ? req.headers["x-forwarded-for"]?.split(",")[0].trim() : req.socket.remoteAddress);
 
   async function* piecesOf(fileId) {
@@ -137,8 +142,8 @@ function createApp({ db, setupCode, hosted = false, mail = require("./mail.js") 
 
     /* Called once a day by Vercel. Anyone can call it, and it does nothing when it is not due. */
     if (route === "GET /api/daily") return send(res, 200, { made: await db.daily() });
-    /* Called by Vercel on working days, and by open pages every few minutes: sends the emails that were approved and are due. */
-    if (route === "GET /api/send") return send(res, 200, { sent: await sending.due() });
+    /* Called by Vercel on working days, and by open pages every few minutes */
+    if (route === "GET /api/send") return send(res, 200, { sent: await tick() });
     /* The link at the end of an email. Mail programs look at links by themselves, so only the button on that page stops the emails.
        The button that some of them show sends a POST right away. */
     const stop = /^(GET|POST) \/api\/stop\/([\w-]{1,80})$/.exec(route);
@@ -323,7 +328,7 @@ function createApp({ db, setupCode, hosted = false, mail = require("./mail.js") 
       else send(res, 500, { error: "Something went wrong on the server. Try again." });
     }
   }
-  return { handler, sending };
+  return { handler, sending, tick };
 }
 
 module.exports = { createApp };

@@ -25,7 +25,7 @@
       columns: ["name", "status", "rank", "horizon", "ownerId", "launchOn"], filters: ["status", "horizon", "ownerId"], sort: "rank", board: "status", card: ["rank", "ownerId", "launchOn"], search: ["name", "market"],
       stages: ["proposed", "researching", "validating", "waiting", "approved", "building", "launched"],
       parts: [["studies", "productId", "-heldOn"], ["features", "productId", "weight"], ["milestones", "productId", "due"], ["offers", "productId", "price"], ["campaigns", "productId", "-startOn"], ["launches", "productId", "status"]], tabbed: true,
-      about: "A new one starts as proposed. It is approved only when someone who can approve says so.", empty: "Add the first product. It starts as proposed, until it was looked into and approved.",
+      calendar: { on: "launchOn", name: "Milestones and launches", tone: "look", hide: ["dropped", "paused"] }, about: "A new one starts as proposed. It is approved only when someone who can approve says so.", empty: "Add the first product. It starts as proposed, until it was looked into and approved.",
       actions: {
         research: { label: "Start market research", from: ["proposed"], to: "researching", main: true },
         validate: { label: "Start customer validation", from: ["researching"], to: "validating", main: true },

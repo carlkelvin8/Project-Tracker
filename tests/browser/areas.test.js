@@ -36,7 +36,7 @@ for (const colorScheme of ["light", "dark"]) {
         if (href !== first) await go(href);
         seen.add(href);
         await check(href);
-        for (const as of await p.locator("[data-act=show-as][aria-pressed=false]").count() ? ["list", "board"] : []) {
+        for (const as of await p.evaluate(() => [...document.querySelectorAll("[data-act=show-as]")].map((b) => b.dataset.id).reverse())) {
           await p.click(`[data-act=show-as][data-id=${as}]`);
           await settled();
           await check(`${href} as a ${as}`);
@@ -48,7 +48,7 @@ for (const colorScheme of ["light", "dark"]) {
     }
     assert(seen.size >= 5, [...seen].join());
     for (const [kind, k] of Object.entries(K.KINDS)) {
-      await go(`#/${k.area}/${kind}/${ids[kind]}`);
+      await go(`#/${k.home ?? k.area}/${kind}/${ids[kind]}`);
       const where = `one ${k.one}`;
       await p.waitForSelector(".record h1");
       await p.evaluate(() => document.querySelectorAll("details").forEach((d) => (d.open = true)));
