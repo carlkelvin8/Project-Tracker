@@ -156,7 +156,9 @@ test("who comes, who came, the minutes, and what is still to be done", async (t)
   assert.deepEqual((await notices(dev))[0], ["decided", "Weekly meeting", "Minutes shared"]);
   const { data } = await admin("GET", "/api/log?area=company");
   assert(data.rows.some((r) => r.what === "noted who came" && /Gio: excused/.test(r.note)));
-  const { rows, meetings } = await more(dev, "attendance", "by=year");
+  /* The meeting was two hours ago, which on the first night of January is still last year. */
+  const [{ day }] = await look("select to_char(start_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as day from meetings where id = $1", [id]);
+  const { rows, meetings } = await more(dev, "attendance", `by=year&at=${day}`);
   assert.deepEqual([meetings, rows], [1, [{ person: bea, invited: 1, came: 1, late: 0, excused: 0, missed: 0 }, { person: feId, invited: 1, came: 0, late: 1, excused: 0, missed: 0 }, { person: gio, invited: 1, came: 0, late: 0, excused: 1, missed: 0 }]]);
   assert.deepEqual((await more(dev, "meetings")).done.map((m) => [m.title, m.decisions]), [["Weekly meeting", 1]]);
 });
