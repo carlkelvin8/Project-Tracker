@@ -729,3 +729,37 @@ section > h2 + .rows, section > h2 + .sheet-box { margin-top: 12px; }
   .report.invoice .sheet-box { overflow: visible; }
   .report.invoice .list thead { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+/* ---- The assistant: what can be asked, drawn on one sheet, and the answers under it ---- */
+.asks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5px; margin: 0 0 16px; padding: 0; overflow: hidden; border: 1.5px solid var(--sheet); border-radius: 16px; background: var(--pale); list-style: none; }
+.asks li { display: grid; background: var(--sheet); }
+.asks li:last-child:nth-child(3n + 1) { grid-column: span 3; }
+.asks li:last-child:nth-child(3n + 2) { grid-column: span 2; }
+.asks button { display: grid; align-content: start; gap: 2px; padding: 14px 18px 16px; border: 0; background: none; color: #fff; font: inherit; text-align: left; cursor: pointer; }
+.asks button:hover { background: rgba(255, 255, 255, 0.09); }
+.asks button:disabled { cursor: progress; }
+.asks button:focus-visible { outline-color: #fff; outline-offset: -5px; }
+.asks b { font-size: 17px; }
+.asks span { color: var(--pale); font-size: 14px; line-height: 1.35; }
+.assist-state { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+.answers { display: grid; gap: 12px; }
+.answer { border: 1px solid var(--line); border-radius: 18px; background: var(--paper); scroll-margin-top: 80px; }
+.answer > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 14px 20px; cursor: pointer; }
+.answer > summary h2 { margin: 0 auto 0 0; overflow-wrap: anywhere; }
+.answer .written { max-width: 80ch; padding: 0 20px 6px; overflow-wrap: anywhere; }
+.written h3 { margin: 16px 0 4px; font-size: 16px; font-weight: 800; }
+.written ul, .written ol { margin: 4px 0; padding-left: 22px; }
+.written ul { list-style: disc; }
+.written ol { list-style: decimal; }
+.written li { margin: 3px 0; }
+.written p { margin: 8px 0; }
+.answer .actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 20px 18px; }
+@media (max-width: 860px) {
+  .asks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .asks li:last-child:nth-child(n) { grid-column: auto; }
+  .asks li:last-child:nth-child(2n + 1) { grid-column: span 2; }
+}
+@media (max-width: 480px) {
+  .asks button { min-height: 60px; padding: 10px 12px; align-content: center; }
+  .asks b { font-size: 15px; line-height: 1.3; }
+  .asks .what { display: none; }
+}

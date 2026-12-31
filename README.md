@@ -42,6 +42,9 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   products, goals and milestones, and what the approved reports say, with what is late or behind listed first. Charts by
   day, week, month, quarter or year, each also as a table. Every number is counted from the records, and each part shows
   only to those who may see its area
+- **Assistant**: ask how the company or the week is going, what the reports say, what is slowing things down, which
+  projects are at risk, whom to follow up, what to try in marketing, for an email draft or the summary of a meeting. It
+  reads only what you may see, and sends and approves nothing. More under [Assistant](#assistant)
 - **Goals** for a year or a quarter, each with a target, a deadline and someone who answers for it. The tracker counts what
   it can (deals, clients, posts, emails, tasks finished on time, milestones), and the rest is noted along the way. Each is
   shown against how much of its time is gone. Goals in pesos are seen by those who set goals, finance, and whoever answers
@@ -109,6 +112,7 @@ It runs on [Vercel](https://vercel.com), and keeps its data in [Supabase](https:
    - `SETUP_CODE`: a long random code that you make up
    - `SECRET_KEY`: another one, of at least 32 characters. It seals the passwords of the company's mailboxes. Only needed
      for sending email, and it can be added later
+   - `ANTHROPIC_API_KEY`: optional, for the [assistant](#assistant) to write with AI. It can be added later
 3. **Deploy**, then open the address Vercel gives you. Enter the setup code, and you have the first admin account. Add
    everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in.
 
@@ -147,6 +151,7 @@ These can be set in the terminal, or in `.env`, one `NAME=value` on each line.
 | `SETUP_CODE` | a new one, shown when it starts | The code for creating the first admin account |
 | `SECRET_KEY` | | At least 32 random characters. Seals the passwords of mailboxes. With another key, they have to be entered again |
 | `SITE_URL` | what Vercel says | Where people open the tracker, like `https://tracker.example.com`. Emails link to it. Set it when you use your own domain |
+| `ANTHROPIC_API_KEY` | | Optional. A key of the Claude API, so the assistant can write with AI. Keep it secret |
 | `PORT` | `3000` | The port |
 | `HOST` | `127.0.0.1` | Only this computer can connect. Use `0.0.0.0` to let others on your network in |
 
@@ -213,6 +218,29 @@ a contact is deleted or a backup restored.
 **What it does not do.** It does not count who opened an email: that takes hidden pictures which tell on people, and the numbers are wrong
 anyway. It does not send to anyone when it is not known where their details come from. Whether you may write to someone who did not
 ask for it differs by country; the page warns about some that only allow it with consent, but looking up the rules is up to you.
+
+## Assistant
+
+It is near the top of the menu. What each person can ask depends on what they may see: how the company is doing needs the
+dashboard, whom to follow up needs sales, and so on.
+
+**Without a key**, it words the answers itself from the records: what to do next, what is late or stuck, whom to follow up,
+and email drafts from your templates. This costs nothing, and nothing leaves the tracker.
+
+**With AI.** Set `ANTHROPIC_API_KEY` on the server. The key is made in the [Claude Console](https://platform.claude.com/) and
+is paid by use; it stays on the server, never in the browser, the database or a backup. Then an admin, or the CEO, chooses
+the model on the Assistant page. Until then nothing is sent.
+
+- **What goes to the AI service** (Anthropic): for one question, the records that the person asking may see and that the
+  answer needs, such as names, amounts, dates and, for a meeting, its minutes. Contacts' email addresses and phone numbers
+  are left out, as are passwords and files. Words that people typed into notes and minutes go as they are. Weigh that against
+  what you promised your clients before you turn it on.
+- **What it can do**: write text, nothing else. It has no way to send, approve or change anything. A draft email is saved
+  as a draft, and goes out only when a person sends it, with the same checks and approvals as any other.
+- **Privacy**: answers are private to the person who asked, and hidden once they may no longer see what they were made
+  from. They are kept for 90 days, or 30 after their owner removes them.
+- **Limit**: 40 AI answers a day for everyone together, which can be changed under **Settings** (0 turns AI writing off).
+  When they are used up, or the service cannot be reached, the answer is worded from the records instead.
 
 ## Test results from a build
 
@@ -287,6 +315,7 @@ do this, so keep it safe.
 | `desk/` | The company's records. `records.js` lists, checks, saves and logs any kind of them; each other file is one area |
 | `mail.js`, `desk/sending.js` | Talks to mail servers, and what goes to them when. What may go out is decided in `desk/email.js` |
 | `settings.js` | The settings from outside that are not about the database |
+| `ai.js`, `desk/asking.js` | The AI behind the assistant, when there is a key for it. What it may read is gathered in `desk/assistant.js` |
 | `refused.js` | How the server says no, in words for people |
 | `migrations/` | The tables. Each file runs once on a database, in order. To change the tables, add a file |
 | `api/index.js`, `vercel.json` | What Vercel runs, and how |

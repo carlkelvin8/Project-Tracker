@@ -10,6 +10,7 @@ const { open } = require("./db.js");
 const { createApp } = require("./server.js");
 const { readBackup } = require("./backups.js");
 const { settings } = require("./settings.js");
+const { connectAI } = require("./ai.js");
 
 const OLD_DATA = path.join("data", "tracker.db"); /* Where it all was before it moved to Postgres */
 
@@ -36,7 +37,7 @@ async function restore(db, file) {
 async function start(db) {
   const setupCode = process.env.SETUP_CODE || crypto.randomBytes(6).toString("hex");
   const empty = await db.read((t) => t.isEmpty()); /* Also shows now, not later, if the database cannot be reached. */
-  const { handler, tick } = createApp({ db, setupCode });
+  const { handler, tick } = createApp({ db, setupCode, ai: connectAI(process.env) });
   const server = http.createServer(handler);
   const host = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT) || 3000;

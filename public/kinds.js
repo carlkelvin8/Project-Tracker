@@ -41,6 +41,7 @@
   /* ---- Rights: areas, and the levels a position can have in each ---- */
   const AREAS = [
     ["dashboard", "Dashboard", "The company's numbers on one page. Each part shows only to those who may see its area"],
+    ["assistant", "Assistant", "Ask for a summary, what to do next, or a draft. It reads only what the person asking may see. Approve: choose the AI"],
     ["company", "Company", "Announcements, meetings, the calendar, departments and responsibilities"],
     ["readiness", "Readiness", "The checklist for starting operations"],
     ["goals", "Goals", "Goals for the year and each quarter"],
@@ -261,5 +262,6 @@
     require("./kinds/sales.js");
     require("./kinds/marketing.js");
     require("./kinds/email.js");
+    require("./kinds/assistant.js");
   } else root.Kinds = api;
 })(this);

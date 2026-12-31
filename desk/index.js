@@ -14,10 +14,10 @@
 "use strict";
 const { records } = require("./records.js");
 
-const MODULES = [require("./period.js"), require("./organization.js"), require("./reminders.js"), require("./office.js"), require("./reports.js"), require("./readiness.js"), require("./products.js"), require("./sales.js"), require("./marketing.js"), require("./email.js"), require("./goals.js"), require("./projects.js"), require("./quality.js"), require("./support.js"), require("./finance.js"), require("./pay.js"), require("./dashboard.js")];
+const MODULES = [require("./period.js"), require("./organization.js"), require("./reminders.js"), require("./office.js"), require("./reports.js"), require("./readiness.js"), require("./products.js"), require("./sales.js"), require("./marketing.js"), require("./email.js"), require("./goals.js"), require("./projects.js"), require("./quality.js"), require("./support.js"), require("./finance.js"), require("./pay.js"), require("./dashboard.js"), require("./assistant.js")];
 /* Tables that are not kinds of records, for backups. The first list comes back when a backup is restored in the app;
    the second stays as it is, like accounts, so that nobody gets back a right that was taken away. */
-const EXTRA = ["moves", "remarks", "approvals", "receipts", "attendance", "movements", "invoice_numbers"];
+const EXTRA = ["moves", "remarks", "approvals", "receipts", "attendance", "movements", "invoice_numbers", "assistant_answers"];
 const STAYS = ["positions", "rights", "holds", "settings"];
 
 function desk(t) {

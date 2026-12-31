@@ -10,6 +10,7 @@ const { Refused, SESSION_DAYS } = require("./db.js");
 const { pack, unpack, packPiece, nameFor } = require("./backups.js");
 const { answer } = require("./desk/routes.js");
 const sendingWith = require("./desk/sending.js");
+const askingWith = require("./desk/asking.js");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -77,9 +78,11 @@ async function sendParts(res, headers, parts) {
 }
 
 /* `hosted`: behind Vercel, which puts the visitor's address in a header, and lets nobody else set it.
-   `mail`: what talks to mail servers. Tests bring one that sends nothing. */
-function createApp({ db, setupCode, hosted = false, mail = require("./mail.js") }) {
+   `mail`: what talks to mail servers. Tests bring one that sends nothing.
+   `ai`: what ai.js gives when the server has a key for the AI service. */
+function createApp({ db, setupCode, hosted = false, mail = require("./mail.js"), ai = null }) {
   const sending = sendingWith({ db, mail });
+  const asking = askingWith({ db, ai });
   /* What cannot wait for the daily job: meetings that start soon, and emails that were approved and are due */
   async function tick() {
     await db.soon();
@@ -342,7 +345,7 @@ function createApp({ db, setupCode, hosted = false, mail = require("./mail.js") 
       const data = await body(req);
       return data.length ? parse(data) : {};
     };
-    const found = await answer({ db, route, url, allowed, input, sending });
+    const found = await answer({ db, route, url, allowed, input, sending, asking });
     if (!found) throw new Refused(404, "There is nothing here.");
     return send(res, 200, found);
   }

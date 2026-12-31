@@ -5,7 +5,7 @@ const K = require("../public/kinds.js");
 const { Refused } = require("../refused.js");
 
 /* Gives the answer, or undefined when there is nothing at this address. */
-async function answer({ db, route, url, input, allowed, sending }) {
+async function answer({ db, route, url, input, allowed, sending, asking }) {
   /* Everything runs as the person who asks. The answer says which version of the records it is from. */
   const as = (kind, work) => db[kind](async (t) => {
     const user = await allowed(t);
@@ -62,6 +62,13 @@ async function answer({ db, route, url, input, allowed, sending }) {
     };
     return more[1] === "GET" ? read((t, user) => from(t.reads)(user, asked)) : write((t, user, data) => from(t.writes)(user, data));
   }
+  if (route === "GET /api/assistant") return read((t, user) => t.assistantPage(user, asking.ready));
+  if (route === "POST /api/assistant") return asking.ask(allowed, await input());
+  if (route === "GET /api/assistant/models") return asking.models(allowed);
+  if (route === "POST /api/assistant/model") return asking.choose(allowed, await input());
+  const answered = /^(DELETE|POST) \/api\/assistant\/(\d{1,9})(\/draft)?$/.exec(route);
+  if (answered?.[1] === "DELETE" && !answered[3]) return as("write", (t, user) => t.assistantDelete(user, Number(answered[2])));
+  if (answered?.[1] === "POST" && answered[3]) return as("write", (t, user) => t.assistantDraft(user, Number(answered[2])));
   const mailbox = /^POST \/api\/mailboxes\/(\d{1,9})\/try$/.exec(route);
   if (mailbox) return sending.tryOut(allowed, Number(mailbox[1]));
   if (route === "GET /api/settings") return read((t, user) => t.settings(user));

@@ -19,11 +19,12 @@ async function until(read, want) {
   assert.equal(value, want ?? true);
 }
 
-function browserTest(name, steps) {
+/* `ai` stands in for the AI service, as ai.js would give it. */
+function browserTest(name, steps, { ai } = {}) {
   test(name, { timeout: 60000 }, async (t) => {
     const { db, look } = freshDatabase();
     const { mail, outbox } = fakeMail();
-    const server = http.createServer(createApp({ db, setupCode: "abc", mail }).handler);
+    const server = http.createServer(createApp({ db, setupCode: "abc", mail, ai }).handler);
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
     const url = `http://127.0.0.1:${server.address().port}/`;
     const browser = await chromium.launch();

@@ -114,6 +114,8 @@
       return row.what === "added" ? `gave ${esc(who)} the position <b>${esc(positionName(row.title))}</b>` : `took the position <b>${esc(positionName(row.title))}</b> from ${esc(who)}`;
     }
     if (row.kind === "rights") return `${esc(row.what)} the right of ${esc(positionName(row.record))} in <b>${esc(K.label(K.AREAS, row.title))}</b>`;
+    if (row.kind === "settings") return `${esc(row.what)} the setting <b>${esc(K.SETTINGS[row.title]?.label ?? (row.title === "assistantModel" ? "The AI that writes" : row.title))}</b>`;
+    if (row.kind === "assistant_answers") return `${esc(row.what)} for <b>${esc(row.title)}</b>`;
     if (row.kind === "users" && !["added", "changed"].includes(row.what)) return row.record === String(D.app.me.id) || row.by === row.title ? esc(row.what) : `${esc(row.what)}: <b>${esc(row.title)}</b>`;
     const k = K.KINDS[row.kind];
     const name = esc(row.title || `${k?.one ?? other?.one} ${row.record}`);

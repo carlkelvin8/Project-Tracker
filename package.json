@@ -18,6 +18,7 @@
     "playwright": "1.63.0"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "nodemailer": "11.4.1",
     "pg": "8.23.1"
   }

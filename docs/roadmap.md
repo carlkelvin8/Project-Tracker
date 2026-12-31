@@ -25,7 +25,7 @@ comes before what it needs later.
 | 15 | Finance | Collected and expected money, from invoices and agreements | Done |
 | 16 | Profit sharing | Needs finance and projects | Done |
 | 17 | Executive dashboard | Needs all of the above | Done |
-| 18 | Assistant | Reads all of the above | |
+| 18 | Assistant | Reads all of the above | Done |
 | 19 | Full test run, security review, report | | |
 
 ## Decisions that hold for every step

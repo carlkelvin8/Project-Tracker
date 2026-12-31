@@ -6,10 +6,10 @@ const { createApp } = require("../../server.js");
 const { freshDatabase } = require("./database.js");
 const { fakeMail } = require("./mail.js");
 
-async function start(t) {
+async function start(t, { ai } = {}) {
   const { db, drop, look, nextDay, config } = freshDatabase();
   const { mail, outbox } = fakeMail();
-  const { handler, sending } = createApp({ db, setupCode: "code", mail });
+  const { handler, sending } = createApp({ db, setupCode: "code", mail, ai });
   const server = http.createServer(handler);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(async () => {
