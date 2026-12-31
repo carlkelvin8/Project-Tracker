@@ -21,6 +21,12 @@
   /* ---- Helpers ---- */
   const tasksOf = (id) => state.tasks.filter((t) => t.projectId === id);
   const projectOf = (id) => state.projects.find((p) => p.id === id);
+  /* The tasks a task still waits for */
+  const waitsFor = (task) => (task.needs ?? []).map((id) => state.tasks.find((t) => t.id === id)).filter((t) => t && t.status !== "done");
+  function waitsLabel(task) {
+    const open = task.status === "done" ? [] : waitsFor(task);
+    return open.length ? `<span class="due waits">Waits for ${esc(open.length === 1 ? open[0].title : plural(open.length, "task"))}</span>` : "";
+  }
 
   function dueLabel(task) {
     if (!task.due) return "";
@@ -296,7 +302,7 @@
     const project = projectOf(t.projectId);
     return `<li class="row">
       <button type="button" class="row-title" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>
-      <span class="row-meta">${esc(project.name)}${t.owner ? `, ${esc(t.owner)}` : ""}</span>
+      <span class="row-meta">${esc(project.name)}${t.owner ? `, ${esc(t.owner)}` : ""} ${waitsLabel(t)}</span>
       <span class="row-tags">${t.priority === "high" ? '<span class="chip high">High</span>' : ""}<span class="chip ${t.status}">${S.label(S.STATUSES, t.status)}</span></span>
       ${dueLabel(t) || '<span class="due none">No date</span>'}
     </li>`;
@@ -485,12 +491,17 @@
     if (t.start && t.due && t.start !== t.due) return `${dateText(t.start)} to ${dateText(t.due)}, ${S.daysBetween(t.start, t.due) + 1} days`;
     return t.due ? `Due ${dateText(t.due)}` : t.start ? `Started ${dateText(t.start)}, no due date` : "No dates";
   }
-  const taskFacts = (t) => [datesText(t), S.label(S.STATUSES, t.status), S.isOverdue(t, today()) && "Overdue", t.owner].filter(Boolean);
+  const waitsText = (t) => {
+    const open = t.status === "done" ? [] : waitsFor(t);
+    return open.length ? `Waits for ${open.map((other) => other.title).join(", ")}` : "";
+  };
+  const taskFacts = (t) => [datesText(t), S.label(S.STATUSES, t.status), S.isOverdue(t, today()) && "Overdue", t.owner, waitsText(t)].filter(Boolean);
   function timelineView(id) {
     if (id && !projectOf(id)) return projectView(id);
     const now = today();
     const { width, atLeast } = ZOOMS[line.zoom];
-    const plan = S.timeline(state, now, { projectId: id, finished: line.finished, atLeast });
+    const points = (D.load("/api/more/project-points", { tasks: true }).data?.rows ?? []).filter((m) => (!id || m.projectId === id) && (line.finished || m.status !== "done"));
+    const plan = S.timeline(state, now, { projectId: id, finished: line.finished, atLeast, extra: points.map((m) => m.due) });
     const place = (at, length = 1) => `style="--at:${at};--len:${length}"`;
     const months = [];
     for (let at = 0; at < plan.days; at += 1) {
@@ -506,9 +517,17 @@
       return `<li><button type="button" class="g-name" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}<span class="sr-only">. ${esc(taskFacts(t).join(", "))}</span></button>
         <div class="g-lane" aria-hidden="true">${at === undefined ? '<em class="g-none">No dates</em>'
           : `<div class="g-bar ${t.status}${late ? " late" : ""}" data-act="edit-task" data-bar="${esc(t.id)}" ${place(at, length)}><i data-part="start"></i><i data-part="due"></i></div>
-             <em ${place(at + length)}>${esc([late && "Overdue", t.owner].filter(Boolean).join(", "))}</em>`}</div></li>`;
+             <em ${place(at + length)}>${esc([[late && "Overdue", t.owner].filter(Boolean).join(", "), waitsText(t)].filter(Boolean).join(". "))}</em>`}</div></li>`;
     };
-    const shown = plan.groups.filter((g) => g.rows.length || g.due !== undefined);
+    /* A milestone is a diamond on its day, under the tasks of its project. */
+    const point = (m) => {
+      const [reached, late] = [m.status === "done", m.status !== "done" && m.due < now];
+      const at = S.daysBetween(plan.from, m.due);
+      return `<li class="g-point"><a class="g-name" href="${D.hrefOf("milestones", m.id)}">${esc(m.title)}<span class="sr-only">. Milestone, ${esc(dateText(m.due))}${late ? ", late" : reached ? ", reached" : ""}</span></a>
+        <div class="g-lane" aria-hidden="true"><i class="g-mark${reached ? " done" : late ? " late" : ""}" ${place(at)}></i><em ${place(at + 1)}>${esc(dateText(m.due))}${late ? ", late" : ""}</em></div></li>`;
+    };
+    const pointsOf = (projectId) => points.filter((m) => m.projectId === projectId);
+    const shown = plan.groups.filter((g) => g.rows.length || g.due !== undefined || pointsOf(g.project.id).length);
     return `<header class="page-head"><h1>Timeline</h1><div class="actions">
         <select id="line-project" aria-label="Project">${options([["", "All projects"], ...state.projects.map((p) => [p.id, p.name])], id ?? "")}</select>
         <div class="switch" role="group" aria-label="Zoom">${Object.keys(ZOOMS).map((z) => `<button type="button" data-act="zoom" data-zoom="${z}" aria-pressed="${z === line.zoom}">${z === "weeks" ? "Weeks" : "Months"}</button>`).join("")}</div>
@@ -517,9 +536,9 @@
         <div class="g-head" aria-hidden="true"><div class="g-name"></div><div class="g-lane"><div>${months.map((m) => `<b ${place(m.at, m.length)}><span>${esc(m.name)}</span></b>`).join("")}</div><div>${weeks.join("")}</div></div></div>
         ${shown.map(({ project: p, rows, due }) => `<section><h2><a class="g-name" href="#/p/${esc(encodeURIComponent(p.id))}">${esc(p.name)}</a>
           <span class="g-lane">${due === undefined ? "" : `<i class="g-end" ${place(due)}></i><em ${place(due + 1)}>Project due ${esc(dateText(p.due))}</em>`}</span></h2>
-          <ul>${rows.map(row).join("")}</ul></section>`).join("")}
+          <ul>${rows.map(row).join("")}${pointsOf(p.id).map(point).join("")}</ul></section>`).join("")}
         <div class="g-today" aria-hidden="true"></div></div>
-      <div class="g-key"><ul>${S.STATUSES.map(([key, name]) => `<li><i class="g-bar ${key}"></i>${name}</li>`).join("")}<li><i class="g-bar doing late"></i>Overdue</li><li><i class="g-now"></i>Today</li></ul>
+      <div class="g-key"><ul>${S.STATUSES.map(([key, name]) => `<li><i class="g-bar ${key}"></i>${name}</li>`).join("")}<li><i class="g-bar doing late"></i>Overdue</li>${points.length ? '<li><i class="g-mark"></i>Milestone</li>' : ""}<li><i class="g-now"></i>Today</li></ul>
         <button type="button" class="link" data-act="line-finished">${line.finished ? "Hide" : "Show"} finished tasks</button></div>
       <p class="hint after mouse-only">Drag a bar to move a task. Drag either end to change when it starts or is due.</p>`
         : '<p class="blank">Nothing has a date yet. Give a task a start or due date and it appears here.</p>'}`;
@@ -618,6 +637,7 @@
         <p class="facts">${[p.client, S.label(S.PHASES, p.phase), p.due && `Due ${dateText(p.due)}`].filter(Boolean).map((f) => `<span>${esc(f)}</span>`).join("")}</p>
         ${p.about ? `<p class="about">${esc(p.about)}</p>` : ""}
         <div class="overall">${bar(done)}<span>${done.total ? `${done.done} of ${done.total} done` : "No tasks yet"}</span></div>
+        ${D.reportParts?.(id) ?? ""}
         ${part("Finished", ["done"])}${part("Under way", ["doing", "review"])}${part("Coming up", ["todo"])}
         <footer>IzipCore</footer></article>`;
   }
@@ -651,6 +671,7 @@
         <a class="btn quiet" href="#/r/${esc(encodeURIComponent(id))}">Client report</a>
         <button type="button" class="btn quiet" data-act="edit-project" data-id="${esc(id)}">Edit project</button>
         <button type="button" class="btn primary" data-act="new-task" data-status="todo">Add a task</button></div></header>
+      ${D.projectBar?.(p) ?? ""}
       <div class="overall">${bar(done)}<span>${done.total ? `${done.done} of ${done.total} done` : "No tasks yet"}</span></div>
       <div class="board">${S.STATUSES.map(([key, name]) => {
         const list = tasks.filter((t) => t.status === key);
@@ -673,7 +694,7 @@
       <button type="button" class="task-title" data-act="edit-task" data-id="${esc(t.id)}">${esc(t.title)}</button>
       ${t.notes ? `<p>${esc(t.notes)}</p>` : ""}
       <div class="task-meta">${t.priority === "medium" ? "" : `<span class="chip ${t.priority}">${S.label(S.PRIORITIES, t.priority)}</span>`}
-        ${dueLabel(t)}${t.owner ? `<span class="owner">${esc(t.owner)}</span>` : ""}
+        ${dueLabel(t)}${waitsLabel(t)}${t.owner ? `<span class="owner">${esc(t.owner)}</span>` : ""}
         ${t.checklist.length ? `<span class="owner">${t.checklist.filter((i) => i.done).length} of ${t.checklist.length} checked</span>` : ""}
         ${t.log.some((e) => e.comment) ? `<span class="owner">${plural(t.log.filter((e) => e.comment).length, "comment")}</span>` : ""}
         ${t.files.length ? `<span class="owner">${plural(t.files.length, "file")}</span>` : ""}
@@ -873,8 +894,17 @@
     next.focus();
   });
   /* What the closed tabs hold, so nothing in them goes unnoticed. */
+  /* What this task can wait for: the other tasks of the project that is chosen. Those done are at the end. */
+  function showNeeds(chosen) {
+    const project = $("#task-form").elements.projectId.value;
+    const others = tasksOf(project).filter((t) => t.id !== editing.id).sort((a, b) => (a.status === "done") - (b.status === "done"));
+    $("#needs").innerHTML = others.map((t) => `<li><label><input type="checkbox" value="${esc(t.id)}"${chosen.includes(t.id) ? " checked" : ""} /><span>${esc(t.title)}</span><small>${esc(S.label(S.STATUSES, t.status))}</small></label></li>`).join("");
+    $("#no-needs").hidden = Boolean(others.length);
+  }
+  const chosenNeeds = () => [...$("#needs").querySelectorAll("input:checked")].map((box) => box.value);
   function countTabs() {
     const items = [...$("#checklist").children].filter((li) => li.children[1].value.trim());
+    $("#tab-needs small").textContent = chosenNeeds().length || "";
     const links = $("#task-form").elements.links.value.split("\n").filter((l) => l.trim()).length;
     const comments = (editing.log || []).filter((e) => e.comment).length;
     $("#tab-checklist small").textContent = items.length
@@ -885,6 +915,10 @@
     $("#tab-time small").textContent = spent ? S.minutesText(spent) : "";
   }
   $("#task-form").addEventListener("input", countTabs);
+  $("#task-form").elements.projectId.addEventListener("change", () => {
+    showNeeds(chosenNeeds());
+    countTabs();
+  });
   $("#task-form").elements.start.addEventListener("input", ({ target }) => ($("#task-form").elements.due.min = target.value));
 
   let editing = null;
@@ -922,6 +956,7 @@
     }
     if (kind === "task") {
       form.elements.due.min = form.elements.start.value;
+      showNeeds(row.needs ?? []);
       showTab(tab);
       countTabs();
       naming.close();
@@ -1081,6 +1116,7 @@
         /* Time that was typed but not added yet */
         if ($("#time-amount").value.trim() && !(await addTime())) return;
         row.checklist = [...$("#checklist").children].map((li) => ({ done: li.children[0].checked, text: li.children[1].value }));
+        row.needs = chosenNeeds();
         row.id = editing.id || S.newId();
         const res = await sending(form, async () => {
           const saved = await saveRow("tasks", row, (values) =>
@@ -1205,12 +1241,12 @@
 
   /* ---- Actions ---- */
   const actions = {
-    "new-project": () => openForm("project", { phase: "active" }),
+    "new-project": () => openForm("project", { phase: "planning" }),
     "edit-project": (el) => openForm("project", projectOf(el.dataset.id)),
     "new-task": (el) => {
       if (!state.projects.length) {
         toast("Add a project first. Every task belongs to one.");
-        return openForm("project", { phase: "active" });
+        return openForm("project", { phase: "planning" });
       }
       openForm("task", {
         projectId: projectOf(route().id)?.id ?? state.projects[0].id, status: el.dataset.status, priority: "medium", due: el.dataset.due, owner: el.dataset.owner, source: el.dataset.source,

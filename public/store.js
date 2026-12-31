@@ -14,6 +14,7 @@
     ["low", "Low"],
   ];
   const PHASES = [
+    ["planning", "Planning"],
     ["active", "Active"],
     ["hold", "On hold"],
     ["complete", "Complete"],
@@ -100,7 +101,7 @@
   const LOGGED = ["title", "projectId", "status", "owner", "priority", "start", "due", "estimate", "repeat"];
   function cleanLog(log) {
     return list(log)
-      .filter((e) => e && !Number.isNaN(Date.parse(e.at)) && (text(e.comment) || [...LOGGED, "created", "file"].includes(e.field)))
+      .filter((e) => e && !Number.isNaN(Date.parse(e.at)) && (text(e.comment) || [...LOGGED, "needs", "created", "file"].includes(e.field)))
       .map((e) => ({
         ...(e.id ? { id: e.id } : {}),
         ...(text(e.by) ? { by: text(e.by) } : {}),
@@ -115,9 +116,16 @@
     const shown = (field, value) =>
       field === "projectId" ? (state.projects.find((p) => p.id === value)?.name ?? "")
       : field === "estimate" ? (value ? minutesText(value) : "") : value;
-    return LOGGED.filter((field) => old[field] !== task[field]).map((field) => ({
+    const entries = LOGGED.filter((field) => old[field] !== task[field]).map((field) => ({
       at, field, from: shown(field, old[field]), to: shown(field, task[field]),
     }));
+    /* What it waits for, by name, because those tasks may be gone later */
+    const [was, is] = [old.needs ?? [], task.needs ?? []];
+    if (was.join() !== is.join()) {
+      const names = (ids) => ids.map((id) => (state.tasks ?? []).find((t) => t.id === id)?.title).filter(Boolean).join(", ");
+      entries.push({ at, field: "needs", from: names(was), to: names(is) });
+    }
+    return entries;
   }
 
   function cleanProject(p) {
@@ -126,7 +134,7 @@
       name: text(p.name),
       client: text(p.client),
       about: text(p.about),
-      phase: oneOf(PHASES, p.phase, "active"),
+      phase: oneOf(PHASES, p.phase, "planning"),
       due: validDate(p.due),
       /* null: everyone. Otherwise the ids of the people who can see it, besides admins. */
       people: Array.isArray(p.people) ? [...new Set(p.people.filter(Number.isInteger))].sort((a, b) => a - b) : null,
@@ -150,6 +158,7 @@
       repeat: oneOf(REPEATS, t.repeat, ""),
       anchor: Number.isInteger(t.anchor) && t.anchor > 0 && t.anchor < 32 ? t.anchor : 0,
       source: /^[a-z]+:\d{1,9}$/.test(t.source) ? t.source : "", /* The record it came from, like meetings:12 */
+      needs: [...new Set(list(t.needs).filter((id) => typeof id === "string" && id && id !== t.id))].slice(0, 30), /* Tasks that have to be done first */
       links: list(t.links).map(validLink).filter(Boolean),
       checklist: list(t.checklist)
         .map((item) => ({ text: text(item?.text), done: item?.done === true }))
@@ -380,7 +389,7 @@
   }
   /* Everything the timeline draws, in days from `from`, a Sunday. `days` is how many it shows, in whole weeks.
      Dates more than three years away, most likely typing mistakes, are drawn at the edge. */
-  function timeline(state, today, { projectId, finished = true, atLeast = 56 } = {}) {
+  function timeline(state, today, { projectId, finished = true, atLeast = 56, extra = [] } = {}) {
     const [min, max] = [addDays(today, -1096), addDays(today, 1096)];
     const within = (day) => (day < min ? min : day > max ? max : day);
     const groups = state.projects
@@ -392,7 +401,8 @@
           .map((task) => ({ task, dates: span(task, today)?.map(within) }))
           .sort((a, b) => (a.dates?.join() ?? "9999").localeCompare(b.dates?.join() ?? "9999")),
       }));
-    const days = groups.flatMap(({ project, rows }) => [...rows.flatMap((r) => r.dates ?? []), ...(project.due ? [within(project.due)] : [])]).sort();
+    /* `extra` is other days that have to fit, such as milestones. */
+    const days = [...groups.flatMap(({ project, rows }) => [...rows.flatMap((r) => r.dates ?? []), ...(project.due ? [within(project.due)] : [])]), ...extra.map(within)].sort();
     const first = [addDays(today, -7), days[0] ?? today].sort()[0];
     const from = addDays(first, -((dayNumber(first) + 4) % 7)); /* 1 January 1970 was a Thursday. */
     const to = [addDays(from, atLeast - 1), days.at(-1) ?? today].sort()[1];

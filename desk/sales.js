@@ -47,7 +47,11 @@ module.exports = (t) => {
           const owner = await nameOf("users", row.ownerId);
           const tasks = (await t.setting("onboarding")).map((title, i) => ({ type: "task", row: { id: crypto.randomUUID(), projectId: row.projectId, title: title.slice(0, 200), owner, due: S.addDays(K.today(), i + 1), pos: (i + 1) * 1024, source: `deals:${row.id}` } }));
           const client = await nameOf("companies", row.companyId);
-          await t.asServer(() => t.change(user, [{ type: "project", row: { id: row.projectId, name: asked.project, client } }, ...tasks]));
+          await t.asServer(async () => {
+            await t.change(user, [{ type: "project", row: { id: row.projectId, name: asked.project, client } }, ...tasks]);
+            /* With its plan started: the client and what they bought are known. Who runs it is for the team to say. */
+            await t.put(user, "plans", { ...K.newRow("plans"), title: asked.project, projectId: row.projectId, companyId: row.companyId, dealId: row.id, productId: row.productId });
+          });
         },
       },
       afterStep: { win: (row) => run(`update companies set status = 'client', ${bump} where id = ? and status <> 'client'`, row.companyId) },

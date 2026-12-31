@@ -577,6 +577,22 @@ section > h2 + .rows, section > h2 + .sheet-box { margin-top: 12px; }
 .goal-now .goal-about { margin-top: 12px; }
 .goals + .part, .part + .goals { margin-top: 12px; }
 
+/* ---- Projects: how each is doing, and who answers for it ---- */
+.project-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 20px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.project-bar p { flex: 1; min-width: 200px; font-weight: 600; }
+.project-bar .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.reasons { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.reasons li { padding: 3px 11px; border-radius: 99px; background: var(--warn-back); color: var(--warn); font-size: 13px; font-weight: 700; }
+.crew { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 28px; margin-top: 12px; }
+.crew dt { color: var(--muted); font-size: 13px; font-weight: 600; }
+.crew dd { margin: 0; font-weight: 700; }
+.crew .go { margin-left: auto; }
+.points { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.points li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.points a { flex: 1; min-width: 180px; color: inherit; font-weight: 700; text-decoration: none; }
+.points a:hover { text-decoration: underline; }
+.points span:not(.chip) { color: var(--muted); font-size: 14px; }
+
 @media (max-width: 1120px) {
   .record-body { grid-template-columns: minmax(0, 1fr); }
   .boxes { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -95,6 +95,7 @@
         <div class="tabs" role="tablist" aria-label="Task details">
           <button type="button" role="tab" id="tab-notes" aria-controls="panel-notes" data-act="tab">Notes</button>
           <button type="button" role="tab" id="tab-checklist" aria-controls="panel-checklist" data-act="tab">Checklist <small></small></button>
+          <button type="button" role="tab" id="tab-needs" aria-controls="panel-needs" data-act="tab">Waits for <small></small></button>
           <button type="button" role="tab" id="tab-links" aria-controls="panel-links" data-act="tab">Files <small></small></button>
           <button type="button" role="tab" id="tab-activity" aria-controls="panel-activity" data-act="tab">Activity <small></small></button>
           <button type="button" role="tab" id="tab-time" aria-controls="panel-time" data-act="tab">Time <small></small></button>
@@ -106,6 +107,11 @@
           <div role="tabpanel" id="panel-checklist" aria-labelledby="tab-checklist">
             <ul id="checklist"></ul>
             <button type="button" class="add" data-act="add-item">Add an item</button>
+          </div>
+          <div role="tabpanel" id="panel-needs" aria-labelledby="tab-needs">
+            <p>Tick what has to be done before this one can be.</p>
+            <ul id="needs" class="needs" aria-label="Tasks it waits for"></ul>
+            <p id="no-needs" class="quiet-text">There is no other task in this project yet.</p>
           </div>
           <div role="tabpanel" id="panel-links" aria-labelledby="tab-links">
             <ul id="files" aria-label="Files"></ul>

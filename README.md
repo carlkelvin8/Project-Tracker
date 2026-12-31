@@ -9,15 +9,18 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   that is yours or that you commented on, and a reminder on the day that something of yours is due
 - **All tasks**: search, and filter by status, owner and priority
 - **Calendar**: due dates by month; choose a day to add a task on it
-- **Timeline** (Gantt): when each task starts and is due, by project. Drag a bar to move it, or its ends to change one date
+- **Timeline** (Gantt): when each task starts and is due, by project, with each project's milestones and what a task still
+  waits for. Drag a bar to move it, or its ends to change one date
 - **Time**: start a timer on a task or type in what it took, next to an estimate. See it by week or month and download it
   for a spreadsheet. Everyone sees the total for a task; who worked when is for admins, and for the person
 - **Who has what**: open and overdue tasks for each owner
-- **Tasks** can have a checklist, web links, and a daily, weekly or monthly repeat. Finishing a repeating task adds the next one
+- **Tasks** can have a checklist, web links, and a daily, weekly or monthly repeat. Finishing a repeating task adds the next one.
+  A task can wait for others of its project: it is not done before they are, and they never wait for each other in a circle
 - **Comments and history** on each task: who said what and when, and who changed its status, owner, dates and more. People can remove their own comments; admins can remove any
 - **Files** on each task, up to 10 MB each. People can remove the files they added; admins can remove any
 - **Templates**: start a project from a built-in one, or copy the tasks of any project
-- **Client report** for each project, to print or save as PDF. It leaves out owners, notes, comments, files, links, priorities and time
+- **Client report** for each project, to print or save as PDF, with its deliverables and milestones. It leaves out owners,
+  notes, comments, files, links, priorities and time
 - **Shared**: everyone signs in to the same projects, and sees changes within seconds. If two people edit the same task, both changes are kept; if they changed the same thing, the second is asked first
 - **Access**: a project is for everyone, or only for the people an admin picks. Admins see all of them
 - **Roles**: members can add and change projects and tasks. Admins can also delete projects, import backups and manage people
@@ -46,6 +49,10 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Products**: the portfolio by priority, each from an idea through market research, customer validation and an approval to
   development and launch. With its research, backlog, first version, milestones, prices and launch list, and a roadmap by
   quarter. It says what is missing before a product can be approved or launched
+- **Projects**: a new one is in planning until its plan names a project manager, a primary developer and a backup, and
+  says what happens when something goes wrong. An active one keeps those. Each plan has its deliverables (accepted by
+  name), risks, documents, contract, maintenance and what to check before going live. Health shows which projects are late
+  or at risk, and why, and whoever manages one is told weekly
 - **Sales**: businesses and contacts by market, a pipeline from the first prospect to onboarding, who has to be followed up
   with on which day, and everything that was said. A won deal starts its project with the onboarding tasks. Prospects can
   come from a spreadsheet, and results are shown by day, week, month, quarter or year

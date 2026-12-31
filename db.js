@@ -72,8 +72,8 @@ const checkId = (id) => {
   if (!/^[\w-]{1,64}$/.test(id)) throw new Refused(400, "That change was not understood.");
 };
 const toProject = (row) => ({ ...row, people: row.people ? JSON.parse(row.people) : null });
-const toTask = ({ project_id, links, checklist, deleted_at, ...row }) => ({
-  ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), log: [], files: [], time: [], spent: 0,
+const toTask = ({ project_id, links, checklist, needs, deleted_at, ...row }) => ({
+  ...row, projectId: project_id, links: JSON.parse(links), checklist: JSON.parse(checklist), needs: JSON.parse(needs), log: [], files: [], time: [], spent: 0,
 });
 
 /* `sql` is what postgres.js makes. The tables have a schema of their own, which Supabase's public API does not offer.
@@ -426,13 +426,21 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
         : `Someone else changed this ${what} in the meantime.`, { gone: Boolean(old.deleted_at) });
     }
   }
-  async function saveProject(user, op) {
+  /* A project is active only once its plan says who answers for it and what happens when something goes wrong. What is
+     imported comes as it was. */
+  async function needsPlan(project) {
+    const plan = await get('select manager_id as "managerId", developer_id as "developerId", backup_id as "backupId", contingency from plans where project_id = ? and deleted_at is null order by id limit 1', project.id);
+    const missing = K.planMissing(plan);
+    if (missing.length) throw new Refused(409, `Before "${project.name}" is active, its plan has to have: ${new Intl.ListFormat("en").format(missing.map((words) => words.toLowerCase()))}. Open the project and choose Plan.`);
+  }
+  async function saveProject(user, op, { imported = false } = {}) {
     const p = S.cleanProject(op.row);
     checkId(p.id);
     if (!p.name) throw new Refused(400, "Give the project a name.");
     const old = await get("select * from projects where id = ?", p.id);
     if (old && !S.canSee(user, toProject(old))) throw notHere("project");
     checkVersion(old, { ...op, row: p }, "project");
+    if (!imported && p.phase === "active" && old?.phase !== "active") await needsPlan(p);
     /* Only admins choose who sees a project. From anyone else, it stays as it is. */
     const people = user.role !== "admin" ? (old?.people ?? null) : p.people && JSON.stringify(p.people);
     await run(`insert into projects (id, name, client, about, phase, due, people, version) values (?, ?, ?, ?, ?, ?, ?, ?)
@@ -443,12 +451,12 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
   const taskRow = (t, version) => ({
     id: t.id, project_id: t.projectId, title: t.title, notes: t.notes, owner: t.owner, status: t.status, priority: t.priority,
     start: t.start, due: t.due, estimate: t.estimate, repeat: t.repeat, anchor: t.anchor,
-    links: JSON.stringify(t.links), checklist: JSON.stringify(t.checklist), pos: t.pos, version, source: t.source,
+    links: JSON.stringify(t.links), checklist: JSON.stringify(t.checklist), needs: JSON.stringify(t.needs), pos: t.pos, version, source: t.source,
   });
   const putTasks = (list) => insertAll("tasks", list, `on conflict (id) do update set project_id = excluded.project_id, title = excluded.title,
     notes = excluded.notes, owner = excluded.owner, status = excluded.status, priority = excluded.priority, start = excluded.start,
     due = excluded.due, estimate = excluded.estimate, repeat = excluded.repeat, anchor = excluded.anchor, links = excluded.links,
-    checklist = excluded.checklist, pos = excluded.pos, version = excluded.version, source = excluded.source, deleted_at = null`);
+    checklist = excluded.checklist, needs = excluded.needs, pos = excluded.pos, version = excluded.version, source = excluded.source, deleted_at = null`);
   async function saveTask(user, op) {
     const t = S.cleanTask(op.row);
     checkId(t.id);
@@ -459,9 +467,12 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     const before = old && old.project_id !== t.projectId ? await projectSeenBy(user, old.project_id) : project;
     if (!before) throw notHere("task");
     checkVersion(old, { ...op, row: t }, "task");
+    if (t.needs.length) await checkNeeds(t, old);
     await putTasks([taskRow(t, (old?.version ?? 0) + 1)]);
     /* The history is written here, from what the database held, and not taken from the browser. */
-    await addLog(t.id, user.id, ...S.changes({ projects: [before, project] }, old && toTask(old), t));
+    /* The names of what it waits for, or waited for, go into the history. */
+    const tasks = t.needs.length || (old && old.needs !== "[]") ? await all("select id, title from tasks where project_id = ?", t.projectId) : [];
+    await addLog(t.id, user.id, ...S.changes({ projects: [before, project], tasks }, old && toTask(old), t));
     await notifyOwner(user, old, t);
     for (const written of Array.isArray(op.comments) ? op.comments : []) {
       const comment = text(written, 4000, "Keep a comment under 4,000 characters.");
@@ -469,6 +480,21 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
       await notifyComment(user, t, comment, id);
     }
     for (const id of Array.isArray(op.removeComments) ? op.removeComments : []) await removeComment(user, t.id, id);
+  }
+  /* A task waits only for tasks of its own project, never in a circle, and is not done before they are. */
+  async function checkNeeds(t, old) {
+    const others = new Map((await all("select id, title, status, needs from tasks where project_id = ? and deleted_at is null", t.projectId)).map((x) => [x.id, x]));
+    t.needs = t.needs.filter((id) => others.has(id));
+    const seen = new Set();
+    for (const next = [...t.needs]; next.length;) {
+      const id = next.pop();
+      if (id === t.id) throw new Refused(400, "Those tasks would wait for each other.");
+      if (seen.has(id)) continue;
+      seen.add(id);
+      next.push(...JSON.parse(others.get(id)?.needs ?? "[]"));
+    }
+    const open = t.status === "done" && old?.status !== "done" && t.needs.map((id) => others.get(id)).find((x) => x.status !== "done");
+    if (open) throw new Refused(409, `"${open.title}" has to be done first.`);
   }
   async function removeComment(user, taskId, id) {
     const entry = Number.isInteger(id) && (await get("select user_id from log where id = ? and task_id = ? and comment <> ''", id, taskId));
@@ -613,7 +639,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     const missing = (found, list) => list.filter((row) => !found.has(row.id) || found.get(row.id).deleted_at);
     const projects = missing(await here("projects"), data.projects);
     /* The ids in it belong to the accounts of wherever it was exported, so admins choose again. */
-    for (const p of projects) await saveProject(user, { row: { ...p, people: p.people && [], version: 0 } });
+    for (const p of projects) await saveProject(user, { row: { ...p, people: p.people && [], version: 0 } }, { imported: true });
     const known = await here("tasks");
     const tasks = missing(known, data.tasks);
     for (const t of tasks) checkId(t.id);
