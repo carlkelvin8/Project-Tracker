@@ -139,7 +139,8 @@ browserTest("an admin gives positions and rights, and the pages follow at once",
   await p.click('#step-dialog label:has-text("No")');
   await p.click("#step-dialog [type=submit]");
   await until(async () => /Someone else has to approve[^]*No/.test(await p.innerText(".settings li:has([data-id=another])")));
-  assert.equal(await p.locator("dialog[open]").count(), 0);
+  /* The page notices changes by itself, so it can show the new value a moment before the answer closes the sheet. */
+  await until(() => p.locator("dialog[open]").count(), 0);
 
   await p.click('nav a:has-text("Team")');
   await p.click('.team a:has-text("Ben")');
