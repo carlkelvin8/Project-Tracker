@@ -567,9 +567,15 @@ dialog::backdrop { background: var(--backdrop); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* ---- Smaller screens: the sidebar becomes a top bar; projects are on the overview ---- */
+/* The column of the menu has its color all the way down, however long the page is */
+@media screen and (min-width: 861px) {
+  body:not(.gated) { background: linear-gradient(var(--sheet), var(--sheet)) left / 264px 100% no-repeat var(--ground); }
+}
 @media (max-width: 860px) {
   body { display: block; }
-  .side { position: static; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 4px 12px; height: auto; padding: 10px 16px; }
+  /* The bar with the menu stays at the top while the page is scrolled. Open, it is at most as high as the screen. */
+  html { scroll-padding-top: 76px; }
+  .side { z-index: 4; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 4px 12px; height: auto; max-height: 100dvh; padding: 10px 16px; overscroll-behavior: contain; }
   .side-top { flex: 1; margin: 0; }
   #timer { order: 1; width: 100%; margin: 4px 0; }
   nav, .side-foot { order: 2; }

@@ -28,6 +28,16 @@ for (const colorScheme of ["light", "dark"]) {
       await settled();
       assert.equal(await p.locator(".alert[role=alert]").count(), 0, `${hash}: ${await p.locator("main").innerText()}`);
     };
+    /* The menu stays in sight, however far down a page someone scrolled. */
+    const follows = async (where) => {
+      const menu = await p.evaluate(() => {
+        scrollTo(0, 100000);
+        const { top } = document.querySelector(".side").getBoundingClientRect();
+        scrollTo(0, 0);
+        return top;
+      });
+      assert(Math.abs(menu) < 1, `${where}: the menu scrolls away, to ${menu}`);
+    };
     const seen = new Set();
     for (const first of pages.filter((href) => !["#/people", "#/backups"].includes(href))) {
       await go(first);
@@ -41,8 +51,10 @@ for (const colorScheme of ["light", "dark"]) {
           await settled();
           await check(`${href} as a ${as}`);
         }
+        await follows(href);
         await p.setViewportSize({ width: 390, height: 844 });
         assert(await fits(p), `${href} is too wide for a phone`);
+        await follows(`${href} on a phone`);
         await p.setViewportSize({ width: 1280, height: 800 });
       }
     }
