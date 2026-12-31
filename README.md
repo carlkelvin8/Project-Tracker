@@ -57,6 +57,10 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   or the CTO for a critical one), then deployed, with its way back written down. Test cases, test runs marked case by case
   or imported from a JUnit report, bugs by severity that anyone can report, and the history of what went out. A build can
   send its own results, see [Test results from a build](#test-results-from-a-build)
+- **Support**: tickets from acknowledged to closed, each due by the response times of the business's agreement, with a
+  developer's fix checked by QA and the client told before it closes. Maintenance agreements with what they pay, when they
+  renew and what is included. Who may reach production systems, what for and until when, approved by someone else. Each
+  client can have [their own page](#the-clients-page), without an account
 - **Sales**: businesses and contacts by market, a pipeline from the first prospect to onboarding, who has to be followed up
   with on which day, and everything that was said. A won deal starts its project with the onboarding tasks. Prospects can
   come from a spreadsheet, and results are shown by day, week, month, quarter or year
@@ -211,6 +215,18 @@ or `{"version": "1.2.0", "type": "e2e", "passed": 120, "failed": 0, "skipped": 2
 `e2e`, `acceptance`, `security` or `speed`; `title`, `environment` and `link` (to the build) can be added. A report can be up
 to 4 MB. The run goes with the release of the same version, unless that one was signed off already. Keys are not in backups:
 after restoring one, make them again.
+
+## The client's page
+
+Under **Support**, **Client links**, or on one of their tickets, make a link for a business and send it to them. It opens
+`/help.html`, where they report problems with pictures, follow them, write back and rate the answer. No account or password.
+
+- The link is the key: whoever has it sees that business's requests. It is shown once, only its hash is kept, and it can be
+  revoked. Make a new one if it went to the wrong person.
+- They see only their own business's requests: what they sent, the comments and files marked for them, and how far it is.
+  Never internal comments, other clients, or a ticket marked "Only for us".
+- A link can send at most 20 new requests and 100 messages a day, and 5 pictures (PNG, JPG, GIF or WebP, up to 3 MB) on a
+  request. Links are not in backups: after restoring one, make new ones.
 
 ## Backups
 

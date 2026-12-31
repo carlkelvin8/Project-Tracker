@@ -401,8 +401,8 @@
     if (!files.length && !can) return "";
     return `<section><div class="head"><h2>${esc(k.filesName ?? "Files")}</h2>${can ? `<button type="button" class="btn quiet" data-act="add-record-files" data-kind="${k.key}" data-id="${row.id}">Add files</button>` : ""}</div>
       ${files.length ? `<ul class="files">${files.map((f) => `<li>${PICTURE.test(f.name) ? `<a href="/api/files/${f.id}" target="_blank" rel="noopener"><img src="/api/files/${f.id}" alt="" loading="lazy" /></a>` : ""}
-        <div><a href="/api/files/${f.id}" ${PICTURE.test(f.name) ? 'target="_blank" rel="noopener"' : "download"}>${esc(f.name)}</a><p>${sizeText(f.size)}${f.by ? `, ${esc(f.by)}` : ""}${f.shared ? ", shared with the client" : ""}</p></div>
-        ${can && (f.mine || app.isAdmin()) ? `<button type="button" data-act="remove-record-file" data-id="${f.id}" aria-label="Remove ${esc(f.name)}">Remove</button>` : ""}</li>`).join("")}</ul>` : `<p class="quiet-text">${esc(k.filesEmpty ?? "None yet. Up to 10 MB each.")}</p>`}</section>`;
+        <div><a href="/api/files/${f.id}" ${PICTURE.test(f.name) ? 'target="_blank" rel="noopener"' : "download"}>${esc(f.name)}</a><p>${sizeText(f.size)}${f.by ? `, ${esc(f.by)}` : k.shares ? ", from the client" : ""}${f.shared ? ", shared with the client" : ""}</p></div>
+        ${D.more[k.key]?.fileTools?.(f, row) ?? ""}${can && (f.mine || app.isAdmin()) ? `<button type="button" data-act="remove-record-file" data-id="${f.id}" aria-label="Remove ${esc(f.name)}">Remove</button>` : ""}</li>`).join("")}</ul>` : `<p class="quiet-text">${esc(k.filesEmpty ?? "None yet. Up to 10 MB each.")}</p>`}</section>`;
   }
   const activeNames = () => app.state.people.filter((p) => p.active).map((p) => p.name);
   function remarksHtml(k, { row, remarks }) {

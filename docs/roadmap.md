@@ -21,7 +21,7 @@ comes before what it needs later.
 | 11 | Goals | Counted from the records of the steps above | Done |
 | 12 | Projects: ownership, plans, risks, dependencies | Before new client work is taken on | Done |
 | 13 | Quality and releases | Before anything goes to production | Done |
-| 14 | Support, agreements, access to production | Once there are clients | |
+| 14 | Support, agreements, access to production | Once there are clients | Done |
 | 15 | Finance | Collected and expected money, from invoices and agreements | |
 | 16 | Profit sharing | Needs finance and projects | |
 | 17 | Executive dashboard | Needs all of the above | |

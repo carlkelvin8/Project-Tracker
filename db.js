@@ -557,6 +557,13 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
   }
   const putFile = (id, { taskId = null, kind = null, recordId = null }, name, size, userId, shared = false) =>
     run("insert into files (id, task_id, kind, record_id, name, size, at, user_id, shared) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, taskId, kind, recordId, name, size, now(), userId, shared);
+  /* A picture that a client sends from their page, in one go. It is theirs, so they see it. */
+  async function addClientFile(owner, name, data) {
+    const { id } = await get("select nextval(pg_get_serial_sequence('files', 'id'))::integer as id");
+    for (let i = 0; i * PIECE < data.length; i++) await addPiece(id, i, data.subarray(i * PIECE, (i + 1) * PIECE));
+    await putFile(id, owner, name, data.length, null, true);
+    await fileChanged(owner, name, "file added");
+  }
   async function fileChanged({ kind, recordId }, name, what) {
     await run("select note_audit(?, ?, ?, '', ?, ?)", K.KINDS[kind].area, kind, String(recordId), what, name);
     await t.touched();
@@ -738,7 +745,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     await quietly();
     /* A backup from before there were positions leaves those that are here. */
     const stays = STAYS.filter((table) => !tables[table]);
-    for (const table of ["sessions", "misses", "uploads", "notices", "reminders", "timers", "holds", "ci_keys", ...RECORDS, ...STAYS.filter((table) => !stays.includes(table)).reverse(),
+    for (const table of ["sessions", "misses", "uploads", "notices", "reminders", "timers", "holds", "ci_keys", "portals", ...RECORDS, ...STAYS.filter((table) => !stays.includes(table)).reverse(),
       "files", "log", "times", "tasks", "projects", "users"]) await run(`delete from ${table}`);
     for (const table of KEPT) if (!stays.includes(table)) await insertAll(table, tables[table] ?? []);
     if (!tables.departments) await run("update positions set department_id = null");
@@ -785,7 +792,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     all, get, run, config, insertAll, changed, workAtStart, now, noteAudit, putFile, userAgain, logUpTo, lastLog, addToLog, dropFromLog,
     revFor, isEmpty, users, userByEmail, insertUser, startSession, userOf, logout, countTry, forgetTries, setPassword, changeUser,
     addPerson, changePerson, state, change, markSeen, remindOfTasks, importProjects, addPart, addFile, findFile, piece, removeFile, addTime, removeTime, setTimer,
-    backups, findBackup, addBackup, setProblem, dailyDue, startDaily, restore, reserveFiles, addPiece, replaceAll, clearOut,
+    backups, findBackup, addBackup, setProblem, dailyDue, startDaily, restore, reserveFiles, addPiece, addClientFile, replaceAll, clearOut,
   };
   return desk(t);
 }

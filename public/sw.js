@@ -2,7 +2,7 @@
    notifications outside the page. Projects and tasks are never kept here: nothing under /api/ goes through it. */
 "use strict";
 const CACHE = "page-2";
-const PAGE = ["./", "theme.js", "store.js", "letters.js", "kinds.js", "kinds/company.js", "kinds/office.js", "kinds/reports.js", "kinds/goals.js", "kinds/readiness.js", "kinds/products.js", "kinds/delivery.js", "kinds/quality.js", "kinds/sales.js", "kinds/marketing.js", "kinds/email.js", "period.js", "chart.js", "ui.js", "desk.js", "sheet.js", "areas/office.js", "areas/company.js", "areas/readiness.js", "areas/goals.js", "areas/reports.js", "areas/sales.js", "areas/marketing.js", "areas/email.js", "areas/products.js", "areas/delivery.js", "areas/quality.js", "areas/settings.js", "app.js", "styles.css", "desk.css",
+const PAGE = ["./", "theme.js", "store.js", "letters.js", "kinds.js", "kinds/company.js", "kinds/office.js", "kinds/reports.js", "kinds/goals.js", "kinds/readiness.js", "kinds/products.js", "kinds/delivery.js", "kinds/quality.js", "kinds/support.js", "kinds/sales.js", "kinds/marketing.js", "kinds/email.js", "period.js", "chart.js", "ui.js", "desk.js", "sheet.js", "areas/office.js", "areas/company.js", "areas/readiness.js", "areas/goals.js", "areas/reports.js", "areas/sales.js", "areas/marketing.js", "areas/email.js", "areas/products.js", "areas/delivery.js", "areas/quality.js", "areas/support.js", "areas/settings.js", "app.js", "styles.css", "desk.css",
   "assets/mark.svg", "assets/fonts/anton.woff2", "assets/fonts/manrope.woff2"];
 
 self.addEventListener("install", (event) => {

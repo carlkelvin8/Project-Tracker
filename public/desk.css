@@ -673,3 +673,6 @@ section > h2 + .rows, section > h2 + .sheet-box { margin-top: 12px; }
   .pager { flex-wrap: wrap; }
   .pager p { width: 100%; }
 }
+
+/* ---- Support: access to production that is in force, and what has to be taken away ---- */
+.access { display: grid; gap: 10px; margin-bottom: 24px; }

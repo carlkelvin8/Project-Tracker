@@ -201,7 +201,7 @@
     if (n.kind === "soon") return ["", " starts in a few minutes"];
     if (n.kind === "news") return ["New: ", ""];
     const by = { assigned: "gave you", mention: "mentioned you in", comment: "commented on", decided: "decided on", invited: "invited you to", moved: "moved", reported: "reported" }[n.kind];
-    return by && n.by ? [`${n.by} ${by} `, ""] : ["", { waiting: " waits for your approval", assigned: " is yours", invited: ": you are in it", moved: " was moved", reported: " was reported" }[n.kind] ?? ""];
+    return by && n.by ? [`${n.by} ${by} `, ""] : ["", { waiting: " waits for your approval", assigned: " is yours", invited: ": you are in it", moved: " was moved", reported: " was reported", comment: " has a new message" }[n.kind] ?? ""];
   }
   const noticeText = (n) => noticeWords(n).join(`"${noticeName(n)}"`);
   /* Says so where people are working, unless something they may want to undo is showing. */

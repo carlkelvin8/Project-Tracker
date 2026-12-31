@@ -169,6 +169,7 @@ module.exports = (t) => {
       where k.hash = ? and k.revoked_at is null and (k.project_id is null or exists (select 1 from projects p where p.id = k.project_id and p.deleted_at is null))
       and (k.product_id is null or exists (select 1 from products p where p.id = k.product_id and p.deleted_at is null))`, hashOf(key));
     if (!found) throw new Refused(401, "That key is not in use. Make a new one under Quality, CI keys.");
+    await get("select set_config('tracker.by', ?, true)", `Build: ${found.name}`);
     const row = automated(data, numbers(data), { projectId: found.projectId, productId: found.productId }, `Sent with the key "${found.name}"`);
     /* It goes with the release of that version, unless that one was signed off already. */
     const release = row.build && await get(`select id, title, status, owner_id as "ownerId" from releases where build = ? and project_id is not distinct from ? and product_id is not distinct from ? and deleted_at is null and status <> 'cancelled' order by id desc limit 1`,

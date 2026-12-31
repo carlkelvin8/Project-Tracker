@@ -95,6 +95,45 @@ function createApp({ db, setupCode, hosted = false, mail = require("./mail.js") 
     }
   }
 
+  /* The key of a client's link comes in a header, so that it does not end up in the logs of the address. */
+  async function help(req, res, url) {
+    const token = /^Bearer (izh_[\w-]{20,100})$/.exec(req.headers.authorization ?? "")?.[1];
+    if (!token) throw new Refused(401, "This link does not work any more. Ask us for a new one.");
+    const at = /^(GET|POST) \/api\/help(?:\/(\d{1,9})(?:\/(reply|rate|files)(?:\/(\d{1,9}))?)?)?$/.exec(`${req.method} ${url.pathname}`);
+    if (!at) throw new Refused(404, "There is nothing here.");
+    const [, method, id, what, fileId] = at;
+    const input = async () => parse(await body(req));
+    const answer = async (work) => send(res, 200, await db.write(work));
+    if (!id) {
+      /* Only notes that the link was opened, so it does not wait its turn behind changes. */
+      if (method === "GET") return send(res, 200, await db.note((t) => t.portalList(token)));
+      const given = await input();
+      return answer((t) => t.portalNew(token, given));
+    }
+    if (!what && method === "GET") return send(res, 200, await db.read((t) => t.portalTicket(token, id)));
+    if (what === "reply" && method === "POST" && !fileId) {
+      const given = await input();
+      return answer((t) => t.portalReply(token, id, given));
+    }
+    if (what === "rate" && method === "POST" && !fileId) {
+      const given = await input();
+      return answer((t) => t.portalRate(token, id, given));
+    }
+    if (what === "files" && method === "POST" && !fileId) {
+      const data = await body(req);
+      return answer((t) => t.portalFile(token, id, url.searchParams.get("name") ?? "", data));
+    }
+    if (what === "files" && method === "GET" && fileId) {
+      const { id: found, name, size } = await db.read((t) => t.portalDownload(token, id, fileId));
+      return sendParts(res, { "Content-Type": "application/octet-stream", ...(size < LIMIT ? { "Content-Length": size } : {}),
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}` },
+      (async function* () {
+        for await (const { data } of piecesOf(found)) yield data;
+      })());
+    }
+    throw new Refused(404, "There is nothing here.");
+  }
+
   async function api(req, res, url) {
     const route = `${req.method} ${url.pathname}`;
     /* A page on another site cannot make a signed-in browser change anything here. */
@@ -158,6 +197,8 @@ function createApp({ db, setupCode, hosted = false, mail = require("./mail.js") 
       const given = parse(await body(req));
       return send(res, 200, await db.write((t) => t.takeResults(key, given)));
     }
+    /* A client's own page. See desk/support.js. */
+    if (url.pathname === "/api/help" || url.pathname.startsWith("/api/help/")) return help(req, res, url);
     if (stop) {
       await body(req);
       const address = await db.write((t) => t.stopEmails(stop[2]));
