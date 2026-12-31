@@ -84,5 +84,27 @@ module.exports = (t) => {
     return { rows: parts.length ? await all(`${parts.join(" union all ").replaceAll("$1", `${Number.parseInt(id, 10) || 0}`)} order by due nulls last, name limit 300`) : [] };
   }
 
-  return { organization, setPositions, setRight, savePosition, removePosition, accountability, answersFor };
+  /* ---- Settings. `can` has those that this person may change. ---- */
+  async function settings(user) {
+    const stored = Object.fromEntries((await all("select key, value from settings")).map((s) => [s.key, s.value]));
+    const seen = Object.values(K.SETTINGS).filter((f) => user.role === "admin" || K.level(user, f.area) >= 1).map((f) => f.name);
+    return { values: Object.fromEntries(seen.map((key) => [key, stored[key] ?? K.SETTINGS[key].start ?? null])), can: seen.filter((key) => K.canSet(user, key)) };
+  }
+  async function saveSetting(user, { key, value }) {
+    const f = Object.hasOwn(K.SETTINGS, String(key)) ? K.SETTINGS[key] : undefined;
+    if (!f) throw new Refused(400, "That change was not understood.");
+    if (!K.canSet(user, key)) throw new Refused(403, "Only an admin, or someone who can approve in that area, can change this.");
+    let clean;
+    try {
+      clean = K.clean(f, value);
+    } catch (error) {
+      if (error instanceof K.Wrong) throw new Refused(400, error.message, { field: error.field });
+      throw error;
+    }
+    await t.asServer(() => run("insert into settings values (?, ?::jsonb) on conflict (key) do update set value = excluded.value where settings.value <> excluded.value", key, JSON.stringify(clean)));
+    await t.touched();
+    return {};
+  }
+
+  return { settings, saveSetting, organization, setPositions, setRight, savePosition, removePosition, accountability, answersFor };
 };

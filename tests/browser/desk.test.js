@@ -134,6 +134,13 @@ browserTest("an admin gives positions and rights, and the pages follow at once",
   await p.selectOption("[data-filter=person]", { label: "Ben" });
   await until(async () => !/Ana/.test(await p.innerText(".log")));
 
+  await p.click('nav a:has-text("Settings")');
+  await p.click('[data-act=set][data-id=another]');
+  await p.click('#step-dialog label:has-text("No")');
+  await p.click("#step-dialog [type=submit]");
+  await until(async () => /Someone else has to approve[^]*No/.test(await p.innerText(".settings li:has([data-id=another])")));
+  assert.equal(await p.locator("dialog[open]").count(), 0);
+
   await p.click('nav a:has-text("Team")');
   await p.click('.team a:has-text("Ben")');
   assert.match(await p.innerText(".record .plan"), /COO, CTO/);

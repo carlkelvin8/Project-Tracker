@@ -7,13 +7,15 @@
   const { $, esc, plural, options, listed, dateText, whenText, sizeText, commentHtml } = window.UI;
   /* areas/ adds to `more`, by kind:
        top(data), sections(data), side(data)   more to show on its page
-       tools(route)                            more buttons above its list */
-  const D = (window.Desk = { areas: new Map(), more: {}, actions: {} });
+       tools(route)                            more buttons above its list
+       above(route)                            more between its heading and its filters */
+  /* and to `overview` a function each, for what belongs on the first page of the tracker. */
+  const D = (window.Desk = { areas: new Map(), more: {}, actions: {}, overview: [] });
   let app;
 
   /* ---- Addresses: #/sales/companies/12, or #/sales/companies?status=client ---- */
   /* A page of an area shows a kind of record, or has a `view` of its own. `can` says who sees that one. */
-  D.area = (key, group, pages) => D.areas.set(key, { key, group, name: K.AREAS.find(([area]) => area === key)[1], pages });
+  D.area = (key, group, pages, name = K.label(K.AREAS, key)) => D.areas.set(key, { key, group, name, pages });
   const pagesOf = (area) => area.pages.filter((p) => (p.can ? p.can(app.me) : p.kind ? K.canOpen(app.me, p.kind) : K.level(app.me, area.key) >= 1));
   const areaOf = (kind) => K.KINDS[kind].area;
   const hrefOf = (kind, id, query) => `#/${areaOf(kind)}/${kind}${id ? `/${id}` : ""}${query ? `?${query}` : ""}`;
@@ -89,8 +91,7 @@
   /* ---- Values ---- */
   const personOf = (id) => app.state.people.find((p) => p.id === id);
   const personName = (id) => personOf(id)?.name ?? "Someone who left";
-  const today = () => S.isoDate(new Date());
-  const chip = (f, value) => {
+   const chip = (f, value) => {
     const [, name, tone] = f.of.find(([key]) => key === value) ?? [value, value];
     return `<span class="chip ${tone ? `tone-${tone}` : ""}">${esc(name)}</span>`;
   };
@@ -98,7 +99,7 @@
     (name === undefined ? '<span class="quiet-text">Hidden or deleted</span>' : K.canOpen(app.me, kind) ? `<a href="${hrefOf(kind, id)}">${esc(name)}</a>` : esc(name));
   /* Whether its day has passed while it is still open */
   const isLate = (k, f, row) => Boolean(k.final && k.dates === f.name && row[f.name] && !k.final.includes(row.status)
-    && (f.type === "date" ? row[f.name] < today() : Date.parse(row[f.name]) < Date.now()));
+    && (f.type === "date" ? row[f.name] < K.today() : Date.parse(row[f.name]) < Date.now()));
   const linked = (text) => esc(text).replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)]/g, (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
   function show(f, value, names = {}, k, row) {
     if (K.isEmpty(value)) return "";
@@ -189,7 +190,7 @@
       ${k.board ? `<div class="switch" role="group" aria-label="Show as">${[["board", "Board"], ["list", "List"]].map(([key, name]) => `<button type="button" data-act="show-as" data-id="${key}" aria-pressed="${(key === "board") === Boolean(board)}">${name}</button>`).join("")}</div>` : ""}
       ${data?.total ? `<button type="button" class="btn quiet" data-act="export-list" data-url="${esc(`/api/export/${k.key}?${asked(k, query, { board })}`)}">Download</button>` : ""}
       ${K.canAdd(app.me, k.key) ? `<button type="button" class="btn primary" data-act="new-record" data-kind="${k.key}">Add ${article(k.one)}</button>` : ""}`;
-    return `${head(page.name ?? title(k.many), k.about, buttons)}
+    return `${head(page.name ?? title(k.many), k.about, buttons)}${D.more[k.key]?.above?.(route) ?? ""}
       <div class="filters sieve"><label class="grow">Search <input type="search" data-filter="q" value="${esc(query.get("q") ?? "")}" placeholder="${esc(k.searchWords ?? "Type a word")}" /></label>
         ${filters.length ? `<div>${filters.map((name) => filterBox(k, k.fields[name], query, names)).join("")}</div>` : ""}</div>
       ${withData(url, (found) => {
@@ -389,6 +390,9 @@
       <details class="history" data-fold="history"><summary>History</summary><ol>${history.map((h) => `<li><p><b>${esc(h.by || "The tracker")}</b> ${esc(h.what)}, <time datetime="${esc(h.at)}">${esc(whenText(h.at))}</time></p>${changesHtml({ ...h, kind: k.key }, names)}</li>`).join("")}</ol></details>`;
   }
 
+  /* What the company set, once it is known */
+  const setting = (key) => load("/api/settings").data?.values[key] ?? K.SETTINGS[key].start ?? null;
+
   /* ---- What waits for this person, on the overview ---- */
   function waitingHtml() {
     const { data } = load("/api/waiting");
@@ -491,7 +495,9 @@
     if (box) window.UI.mentions(box, $("#remark-names", main), () => activeNames().filter((name) => name !== app.me.name));
   }
 
+  D.overview.push(waitingHtml);
   Object.assign(D, {
+    overviewHtml: () => D.overview.map((part) => part()).join(""),
     start: (own) => (app = D.app = own),
     /* The groups in the menu, with a link for each area that has something for this person */
     menu: () => {
@@ -499,7 +505,7 @@
       for (const area of D.areas.values()) if (pagesOf(area).length) groups.set(area.group, [...(groups.get(area.group) ?? []), area]);
       return groups;
     },
-    routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today,
-    waitingHtml, bring, rowInSight, onInput, onChange, onSubmit, drawn, isLate, linked, rowName, fieldOf,
+    routeOf, view, adjust, load, withData, send, sendOrSay, sawWork, hrefOf, show, chip, refLink, personName, title, article, head, tableHtml, pager, partHtml, changesHtml, labelOf, OTHERS, today: K.today,
+    setting, bring, rowInSight, onInput, onChange, onSubmit, drawn, isLate, linked, rowName, fieldOf,
   });
 })();

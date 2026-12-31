@@ -19,6 +19,8 @@ const known = (kind) => {
 const noAccess = () => new Refused(403, "Your position does not give you access to that. An admin can change it under People.");
 /* The same words for deleted and hidden, so that they do not tell which it is */
 const notHere = (k) => new Refused(404, `This ${k.one} was deleted, or you can no longer see it.`, { gone: true });
+/* The day a column has, in the Philippines when it is a moment */
+const dayIn = (column, f) => (f.type === "moment" ? `(${column} at time zone '${K.ZONE}')::date` : column);
 const listed = (words) => new Intl.ListFormat("en").format(words);
 
 const refs = (k) => Object.values(k.fields).filter((f) => f.type === "ref");
@@ -90,7 +92,7 @@ function records({ all, get, run, workAtStart }, special) {
     }
     for (const [name, sign] of [["from", ">="], ["to", "<="]]) {
       const day = S.validDate(asked.get(name));
-      if (day && k.dates) add(`t.${snake(k.dates)}${k.fields[k.dates].type === "moment" ? " at time zone 'Asia/Manila'" : ""}::date ${sign} ?::date`, day);
+      if (day && k.dates) add(`${dayIn(`t.${snake(k.dates)}`, k.fields[k.dates])} ${sign} ?::date`, day);
     }
     const words = String(asked.get("q") ?? "").trim().slice(0, 100);
     if (words) {
@@ -184,7 +186,7 @@ function records({ all, get, run, workAtStart }, special) {
     };
     const fields = Object.values(k.fields);
     await run("select note_audit(?, ?, '', '', 'downloaded a list', ?)", k.area, kind, `${rows.length} ${rows.length === 1 ? k.one : k.many}`);
-    return { name: `${k.many.replaceAll(" ", "-")}-${S.isoDate(new Date())}.csv`, lines: [fields.map((f) => f.label), ...rows.map((row) => fields.map((f) => cell(f, row[f.name])))] };
+    return { name: `${k.many.replaceAll(" ", "-")}-${K.today()}.csv`, lines: [fields.map((f) => f.label), ...rows.map((row) => fields.map((f) => cell(f, row[f.name])))] };
   }
 
   /* ---- One record ---- */
@@ -333,7 +335,7 @@ function records({ all, get, run, workAtStart }, special) {
     if (input.version !== undefined && input.version !== row.version) throw new Refused(409, `Someone else changed this ${k.one} in the meantime. Look at it again first.`);
     if (action.from && !action.from.includes(row.status)) throw new Refused(409, `This ${k.one} is ${K.label(k.fields.status.of, row.status).toLowerCase()} now, so that is not possible any more.`);
     if (!K.canAct(user, kind, row, name)) throw noAccess();
-    if (action.another && (await setting("another", true)) && [row.createdBy, row[k.own], await broughtBy(kind, row)].includes(user.id)) {
+    if (action.another && (await setting("another")) && [row.createdBy, row[k.own], await broughtBy(kind, row)].includes(user.id)) {
       throw new Refused(403, `Someone else has to do this, because this ${k.one} is yours.`);
     }
     const note = typeof input.note === "string" ? input.note.trim().slice(0, 2000) : "";
@@ -428,7 +430,7 @@ function records({ all, get, run, workAtStart }, special) {
     if (Number(asked.get("person"))) add("a.user_id = ?::integer", Number(asked.get("person")));
     if (Number(asked.get("before"))) add("a.id < ?::bigint", Number(asked.get("before")));
     for (const [name, sign] of [["from", ">="], ["to", "<="]]) {
-      if (S.validDate(asked.get(name))) add(`(a.at at time zone 'Asia/Manila')::date ${sign} ?::date`, asked.get(name));
+      if (S.validDate(asked.get(name))) add(`(a.at at time zone '${K.ZONE}')::date ${sign} ?::date`, asked.get(name));
     }
     const rows = await all(`select a.id, a.at, coalesce(u.name, a.by_name) as by, a.area, a.kind, a.record_id as record, a.title, a.what, a.changes, a.note
       from audit a left join users u on u.id = a.user_id where ${where.join(" and ")} order by a.id desc limit ${PAGE + 1}`, ...values);
@@ -445,10 +447,10 @@ function records({ all, get, run, workAtStart }, special) {
     }
   }
 
-  /* ---- Settings that admins make for everyone. Until then, what the code that asks says. ---- */
-  const setting = async (key, otherwise) => (await get("select value from settings where key = ?", key))?.value ?? otherwise;
+  /* ---- Settings for everyone. Until someone changes one, it is what the kinds say. ---- */
+  const setting = async (key) => (await get("select value from settings where key = ?", key))?.value ?? K.SETTINGS[key].start ?? null;
 
   return { become, asServer, asPerson, openForFiles, clearRecords, touched, work: () => work, tell, peopleWith, list, exported, names, find, one, page, save, put, remove, putBack, act, waiting, addRemark, removeRemark, log, setting };
 }
 
-module.exports = { records, snake, noAccess, notHere, known };
+module.exports = { records, snake, dayIn, noAccess, notHere, known };

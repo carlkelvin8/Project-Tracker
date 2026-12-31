@@ -25,6 +25,7 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
   person's page shows everything with their name on it
 - **Rights** by position: nothing, see, change or approve, for each area of the company. Someone with several positions can
   do what any of them can
+- **Settings** for the whole company, on one page. Whoever can approve in an area can change what is about it
 - **Activity log**: every change to the company's records, sign-ins and rights: by whom, when, from what, to what
 - **Search** in everything you may see, with Ctrl K, or Command K on a Mac
 - **Light and dark**: follows the device, or pick one at the bottom of the menu. Printing is always light
@@ -164,7 +165,7 @@ do this, so keep it safe.
 | `start.js`, `commands.js` | Checks the Node version, reads `.env`, runs the command |
 | `public/` | The page. Only this folder is ever sent to a browser |
 | `public/store.js` | Rules about projects and tasks, used by the page and the server |
-| `public/kinds.js` | What each kind of record holds, who may see it, and the steps it goes through. Used by the page and the server |
+| `public/kinds.js`, `public/kinds/` | What each kind of record holds, who may see it, and the steps it goes through; a file for each area. Used by the page and the server |
 | `public/app.js` | Projects and tasks: views, forms, drag and drop |
 | `public/ui.js` | Small things that every part of the page uses |
 | `public/desk.js`, `public/sheet.js` | Lists, boards, pages and forms for any kind of record |
@@ -173,7 +174,7 @@ do this, so keep it safe.
 | `public/sw.js`, `public/manifest.webmanifest` | Installing, and notifications outside the page |
 | `public/styles.css`, `public/desk.css` | The theme; its colors are at the top of the first |
 
-To add a kind of record, describe it in `public/kinds.js`, add its table in a new file in `migrations/` (one `create table` and
+To add a kind of record, describe it in `public/kinds/`, add its table in a new file in `migrations/` (one `create table` and
 one `select protect(…)`, which sets up its rights, log and history), and name it in a file in `desk/`. Its list, page, form,
 search, backup and rights then work, and the tests that go over all kinds cover it.
 

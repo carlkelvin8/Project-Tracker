@@ -1,5 +1,6 @@
 /* What the company keeps records of, and who may do what with them. The server checks everything that comes in against
-   this, and the page draws its lists, pages and forms from it. No DOM in here, so Node can use it too.
+   this, and the page draws its lists, pages and forms from it. The kinds themselves are in kinds/, a file for each area.
+   No DOM in here or there, so Node can use them too.
 
    A kind has:
      area      whose rights count for it. `own` names the field with the person who can always see and change theirs
@@ -9,7 +10,8 @@
      actions   steps from one status to the next. A field with `flow` changes only through these
      sealed    statuses in which it cannot be changed any more
      final     statuses that mean it is over
-     parts     other kinds that belong to it, as [kind, field that points here] */
+     parts     other kinds that belong to it, as [kind, field that points here]
+   A field with `tell` lets the person in it know. `remind` has how many days before its date to do so, like [7, 0]. */
 (function (root) {
   "use strict";
   const S = typeof require === "function" ? require("./store.js") : root.Store;
@@ -43,32 +45,22 @@
   const many = (label, of, more) => ({ type: "many", label, of, ...more });
   const ref = (label, to, more) => ({ type: "ref", label, to, ...more });
 
-  const KINDS = {
-    /* ---- Organization ---- */
-    departments: {
-      area: "company", one: "department", many: "departments", title: "name",
-      fields: { name: text("Name", { required: true, max: 80 }), headId: person("Head"), about: long("What it does", { max: 1000 }) },
-      facts: ["headId"], tabs: [["What it does", ["about"]]], columns: ["name", "headId", "about"], sort: "name",
-      parts: [["duties", "departmentId"]],
-    },
-    duties: {
-      area: "company", one: "responsibility", many: "responsibilities", title: "title", who: ["ownerId", "backupId"],
-      fields: {
-        title: text("Responsibility", { required: true, max: 160 }),
-        ownerId: person("Who answers for it", { tell: true }), backupId: person("Who steps in"),
-        departmentId: ref("Department", "departments"), review: date("Look at it again on"),
-        status: choice("State", [["active", "Active", "good"], ["paused", "Paused"]], { start: "active" }),
-        about: long("What it covers"),
-      },
-      facts: ["ownerId", "backupId", "departmentId", "review", "status"], tabs: [["What it covers", ["about"]]],
-      columns: ["title", "ownerId", "backupId", "departmentId", "review", "status"], filters: ["ownerId", "departmentId", "status"], sort: "title",
-      empty: "Write down who answers for what, and who steps in when they are away.",
-    },
-  };
-  for (const [key, kind] of Object.entries(KINDS)) {
-    kind.key = key;
-    for (const [name, f] of Object.entries(kind.fields)) f.name = name;
+  const KINDS = {};
+  /* What admins and the approvers of an area can set for everyone: a field each, with `area`, `start` and `about` */
+  const SETTINGS = {};
+  /* Each file in kinds/ hands over what its area keeps. */
+  function add(kinds, settings = {}) {
+    for (const [key, kind] of Object.entries(kinds)) {
+      KINDS[key] = Object.assign(kind, { key });
+      for (const [name, f] of Object.entries(kind.fields)) f.name = name;
+    }
+    for (const [key, f] of Object.entries(settings)) SETTINGS[key] = Object.assign(f, { name: key });
   }
+
+  /* The company's days begin and end in the Philippines, wherever the server or a browser is. */
+  const ZONE = "Asia/Manila";
+  const dayOf = (moment) => new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(moment));
+  const today = () => dayOf(Date.now());
 
   /* ---- Reading and checking values ---- */
   class Wrong extends Error {
@@ -200,10 +192,15 @@
   /* The statuses in which a record waits for someone who can approve */
   const waitsIn = (key) => [...new Set(Object.values(KINDS[key].actions ?? {}).filter((a) => a.level === 3 && a.step).flatMap((a) => a.from))];
 
-  const label = S.label;
+  /* Admins, and whoever can approve in the area it is about */
+  const canSet = (me, key) => me.role === "admin" || level(me, SETTINGS[key].area) >= 3;
+
   const api = {
-    AREAS, LEVELS, KINDS, Wrong, clean, newRow, isEmpty, peso, parseMoney, level, isOwn, canOpen, canAdd, canChange, canRemove, canAct, actionsFor, waitsIn, label,
+    AREAS, LEVELS, KINDS, SETTINGS, ZONE, add, fields: { text, long, person, people, project, date, moment, money, number, percent, flag, link, email, phone, lines, choice, many, ref },
+    Wrong, clean, newRow, isEmpty, peso, parseMoney, dayOf, today, level, isOwn, canOpen, canAdd, canChange, canRemove, canAct, actionsFor, waitsIn, canSet, label: S.label,
   };
-  if (typeof module === "object" && module.exports) module.exports = api;
-  else root.Kinds = api;
+  if (typeof module === "object" && module.exports) {
+    module.exports = api;
+    require("./kinds/company.js");
+  } else root.Kinds = api;
 })(this);

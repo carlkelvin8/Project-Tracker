@@ -191,6 +191,7 @@
   const noticeName = (n) => (n.about ? n.heading || D.title(window.Kinds.KINDS[n.about].one) : noticeTask(n).title);
   /* "Ana gave you [Payroll]", or "[Payroll] waits for your approval": the words before the name, and those after it */
   function noticeWords(n) {
+    if (n.kind === "due") return ["Reminder: ", ""];
     const by = { assigned: "gave you", mention: "mentioned you in", comment: "commented on", decided: "decided on" }[n.kind];
     return by && n.by ? [`${n.by} ${by} `, ""] : ["", { waiting: " waits for your approval", assigned: " is yours" }[n.kind] ?? ""];
   }
@@ -214,7 +215,7 @@
       return;
     }
     const task = noticeTask(n);
-    if (task) openForm("task", task, n.kind === "assigned" ? "notes" : "activity");
+    if (task) openForm("task", task, ["assigned", "due"].includes(n.kind) ? "notes" : "activity");
     else toast("That task is not here any more.");
   }
   /* `which` is { taskId }, or { about, recordId }, or nothing for all of them. */
@@ -234,7 +235,7 @@
             <span>${n.seen ? "" : '<span class="sr-only">Unread. </span>'}${noticeWords(n).map(esc).join(`<b>${esc(noticeName(n))}</b>`)}</span>
             <time datetime="${esc(n.at)}">${esc(whenText(n.at))}</time>
             ${n.comment ? `<q>${commentHtml(n.comment, names())}</q>` : ""}</button></li>`).join("")}</ul>`
-        : '<p class="blank">Nothing yet. You will hear about it here when someone gives you something to do, writes @ and your name in a comment, comments on what is yours, or needs your approval.</p>'}`;
+        : '<p class="blank">Nothing yet. You will hear about it here when someone gives you something to do, writes @ and your name in a comment, comments on what is yours, or needs your approval, and when something of yours is due.</p>'}`;
   }
   const names = (project = {}) => state.people.filter((p) => p.active && S.canSee(p, project)).map((p) => p.name);
 
@@ -301,7 +302,7 @@
 
   function overview() {
     if (!state.projects.length) {
-      return `${D.waitingHtml()}<section class="hero blueprint first">
+      return `${D.overviewHtml()}<section class="hero blueprint first">
         <div><h1>Put your first project on the board</h1>
         <p>Add a project, break it into tasks, and move each one from to do to done.</p>
         <div class="actions"><button type="button" class="btn sheet" data-act="new-project">Add a project</button>
@@ -333,7 +334,7 @@
         </div>
         <dl class="block">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
       </section>
-      ${D.waitingHtml()}
+      ${D.overviewHtml()}
       <section><div class="head"><h2>Projects</h2>
         <button type="button" class="btn primary" data-act="new-project">Add a project</button></div>
         <div class="cards">${state.projects.map(projectCard).join("")}</div></section>

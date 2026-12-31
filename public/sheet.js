@@ -241,25 +241,54 @@
     else $(".form-error", recordForm).textContent = res.error ?? "";
   });
 
+  /* ---- A small sheet that asks for a few things and sends them. `fields` have a name each, `base` what is in them now, and
+     `note` is a box for words: { label, required }. `send(values)` gives the server's answer. ---- */
+  const askDialog = $("#step-dialog");
+  const askForm = $("form", askDialog);
+  D.ask = ({ heading, name, words, fields = [], base = {}, names = {}, note, button, send }) => {
+    askForm.sheet = { fields, base, send };
+    askForm.innerHTML = `<div class="plan blueprint"><h2 id="step-heading">${esc(heading)}</h2><p class="name">${esc(name)}</p>
+        ${words ? `<p>${esc(words)}</p>` : ""}
+        ${fields.length ? `<div class="specs">${fields.map((f) => cell(f, base[f.name] ?? (["many", "people", "lines"].includes(f.type) ? [] : null), names)).join("")}</div>` : ""}</div>
+      ${note ? `<div class="detail"><label>${esc(note.label)} <textarea name="note" rows="3" maxlength="2000"${note.required ? " required" : ""}></textarea></label></div>` : ""}
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-foot"><button type="button" class="btn quiet" data-act="close">Cancel</button><button type="submit" class="btn primary">${esc(button)}</button></div>`;
+    for (const el of askForm.querySelectorAll("[data-editor]")) D.editors[el.dataset.editor].start?.(el, askForm);
+    startFinders(askForm);
+    refresh(askForm);
+    askDialog.showModal();
+  };
+  askForm.addEventListener("input", () => refresh(askForm));
+  askForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const { fields, send } = askForm.sheet;
+    const values = collect(askForm, fields);
+    if (!values) return;
+    const note = askForm.elements.note?.value.trim();
+    if (askForm.elements.note?.required && !note) return pointTo(askForm, "note", "Write a few words first.");
+    const res = await D.app.sending(askForm, () => send({ ...values, ...(note === undefined ? {} : { note }) }));
+    if (res.ok) askDialog.close();
+    else if (res.field) pointTo(askForm, res.field, res.error);
+    else $(".form-error", askForm).textContent = res.error ?? "";
+  });
+
   /* ---- A step, like approving or sending back: at once, or after asking for what it needs ---- */
-  const stepDialog = $("#step-dialog");
-  const stepForm = $("form", stepDialog);
-  D.step = (kind, row, name) => {
+  D.step = async (kind, row, name) => {
     const k = K.KINDS[kind];
     const action = k.actions[name];
-    if (!action.ask && !action.words && !action.confirm) return takeStep(kind, row, name, {});
-    const base = Object.fromEntries(Object.entries(action.ask ?? {}).map(([key, f]) => [key, row[key] ?? f.start ?? (["many", "people", "lines"].includes(f.type) ? [] : null)]));
+    const send = (values) => takeStep(kind, row, name, values);
+    if (!action.ask && !action.words && !action.note && !action.confirm) {
+      const res = await send({});
+      if (res.ok) return;
+      D.app.toast(res.error);
+      return D.app.render();
+    }
     const fields = Object.entries(action.ask ?? {}).map(([key, f]) => ({ ...f, name: key }));
-    stepForm.sheet = { kind, row, step: name, fields, base };
-    stepForm.innerHTML = `<div class="plan blueprint"><h2 id="step-heading">${esc(action.label)}</h2><p class="name">${esc(D.rowName(k, row))}</p>
-        ${action.confirm ? `<p>${esc(typeof action.confirm === "function" ? action.confirm(row) : action.confirm)}</p>` : ""}
-        ${fields.length ? `<div class="specs">${fields.map((f) => cell(f, base[f.name], {})).join("")}</div>` : ""}</div>
-      ${action.words || action.note ? `<div class="detail"><label>${esc(action.words ?? action.note)} <textarea name="note" rows="3" maxlength="2000"${action.words ? " required" : ""}></textarea></label></div>` : ""}
-      <p class="form-error" role="alert"></p>
-      <div class="dialog-foot"><button type="button" class="btn quiet" data-act="close">Cancel</button><button type="submit" class="btn primary">${esc(action.label)}</button></div>`;
-    startFinders(stepForm);
-    refresh(stepForm);
-    stepDialog.showModal();
+    D.ask({
+      heading: action.label, name: D.rowName(k, row), words: typeof action.confirm === "function" ? action.confirm(row) : action.confirm, fields, button: action.label, send,
+      base: Object.fromEntries(fields.map((f) => [f.name, row[f.name] ?? f.start])),
+      note: action.words ? { label: action.words, required: true } : action.note && { label: action.note },
+    });
   };
   async function takeStep(kind, row, name, values) {
     const k = K.KINDS[kind];
@@ -272,17 +301,6 @@
     }
     return res;
   }
-  stepForm.addEventListener("input", () => refresh(stepForm));
-  stepForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const { kind, row, step, fields } = stepForm.sheet;
-    const values = collect(stepForm, fields);
-    if (!values) return;
-    const res = await D.app.sending(stepForm, () => takeStep(kind, row, step, { ...values, note: stepForm.elements.note?.value }));
-    if (res.ok) stepDialog.close();
-    else if (res.field) pointTo(stepForm, res.field, res.error);
-    else $(".form-error", stepForm).textContent = res.error ?? "";
-  });
 
   /* ---- Search over tasks, projects and every kind of record they can see ---- */
   const findDialog = $("#find-dialog");

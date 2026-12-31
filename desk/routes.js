@@ -27,7 +27,7 @@ async function answer({ db, route, url, input, allowed }) {
     });
   };
   const asked = url.searchParams;
-  const today = S.validDate(asked.get("today")) || S.isoDate(new Date());
+  const today = S.validDate(asked.get("today")) || K.today();
 
   const m = /^(\w+) \/api\/records\/(\w+)(?:\/(\d{1,9})(?:\/(\w+)(?:\/(\w+))?)?)?$/.exec(route);
   if (m) {
@@ -53,6 +53,8 @@ async function answer({ db, route, url, input, allowed }) {
   if (list) return as("note", (t, user) => t.exported(user, list[1], asked)); /* The log keeps who took it. */
   if (route === "GET /api/waiting") return read(async (t, user) => ({ rows: await t.waiting(user) }));
   if (route === "GET /api/log") return read((t, user) => t.log(user, asked));
+  if (route === "GET /api/settings") return read((t, user) => t.settings(user));
+  if (route === "POST /api/settings") return write((t, user, data) => t.saveSetting(user, data));
   if (route === "GET /api/organization") return read((t) => t.organization());
   if (route === "GET /api/accountability") return read((t, user) => (asked.has("person") ? t.answersFor(user, asked.get("person")) : t.accountability(user, today)));
   const positions = /^POST \/api\/people\/(\d{1,9})\/positions$/.exec(route);

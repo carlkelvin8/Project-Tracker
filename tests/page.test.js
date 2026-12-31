@@ -11,7 +11,7 @@ const used = [...html.matchAll(/<(?:script src|link rel="stylesheet" href)="([^"
 test("what the page loads is kept by the worker, and everything there is gets loaded", () => {
   const worker = fs.readFileSync(path.join(PUBLIC, "sw.js"), "utf8");
   const kept = JSON.parse(/const PAGE = (\[[^\]]+\])/.exec(worker)[1]);
-  const files = ["", "areas/"].flatMap((folder) => fs.readdirSync(path.join(PUBLIC, folder)).filter((name) => /\.(js|css)$/.test(name)).map((name) => folder + name)).filter((name) => name !== "sw.js");
+  const files = ["", "kinds/", "areas/"].flatMap((folder) => fs.readdirSync(path.join(PUBLIC, folder)).filter((name) => /\.(js|css)$/.test(name)).map((name) => folder + name)).filter((name) => name !== "sw.js");
   assert.deepEqual([...used].sort(), files.sort());
   for (const name of used) assert.ok(kept.includes(name), `${name} is not in PAGE of sw.js`);
   for (const name of kept.filter((n) => n !== "./")) assert.ok(fs.existsSync(path.join(PUBLIC, name)), name);
