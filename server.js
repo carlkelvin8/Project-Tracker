@@ -174,7 +174,7 @@ function createApp({ db, setupCode, hosted = false, mail = require("./mail.js"),
     if (route === "POST /api/setup") {
       const given = parse(await body(req));
       if (!setupCode) throw new Refused(403, "Set SETUP_CODE in the tracker's settings on Vercel first, then deploy it again.");
-      if (given.code !== setupCode) throw new Refused(403, "That setup code is not right.");
+      await db.checkSetupCode(given.code, setupCode, placeOf(req));
       return send(res, 200, {}, cookie(req, await db.setup(given)));
     }
     if (route === "POST /api/login") {

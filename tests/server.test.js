@@ -12,6 +12,14 @@ test("setup needs the code, and works once", async (t) => {
   assert.equal((await other("POST", "/api/setup", { ...person, code: "code" })).status, 403);
 });
 
+test("guessing the setup code is stopped after ten tries", async (t) => {
+  const { client } = await start(t);
+  const other = client();
+  const person = { name: "Eve", email: "e@a.test", password: "password1" };
+  for (let i = 0; i < 10; i++) assert.equal((await other("POST", "/api/setup", { ...person, code: `guess${i}` })).status, 403);
+  assert.equal((await other("POST", "/api/setup", { ...person, code: "code" })).status, 429);
+});
+
 test("nothing is readable without signing in, and server files are never served", async (t) => {
   const { client } = await start(t);
   const out = client();

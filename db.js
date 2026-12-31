@@ -123,6 +123,14 @@ function open(sql, { schema = "tracker", config = {} } = {}) {
   const note = (work) => run("note", work);
 
   /* ---- Accounts. Checking a password is slow on purpose, so nobody else waits for it in a transaction. ---- */
+  /* The setup code gets the same number of tries as a password, from one place, then a wait. It is compared without
+     telling by the time it takes how much of it was right. */
+  async function checkSetupCode(given, expected, place) {
+    const mark = hashToken(`setup ${place}`);
+    if (!(await note((t) => t.countTry(mark)))) throw new Refused(429, "Too many tries. Wait 15 minutes, then try again.");
+    if (!crypto.timingSafeEqual(Buffer.from(hashToken(String(given ?? ""))), Buffer.from(hashToken(expected)))) throw new Refused(403, "That setup code is not right.");
+    await note((t) => t.forgetTries(mark));
+  }
   async function setup(input) {
     const person = { name: text(input.name, 80, "Enter your name."), email: email(input.email), role: "admin" };
     const password = await hashPassword(newPassword(input.password));
@@ -211,7 +219,7 @@ function open(sql, { schema = "tracker", config = {} } = {}) {
   /* Every few minutes, while someone has the tracker open: tells people that a meeting is about to start, or that a report is still to come */
   const soon = async () => ((await read((t) => t.soonDue())) ? write((t) => t.doSoon()) : undefined);
 
-  return { read, write, note, setup, login, changePassword, recover, daily, soon, close: () => sql.close() };
+  return { read, write, note, checkSetupCode, setup, login, changePassword, recover, daily, soon, close: () => sql.close() };
 }
 
 /* Everything that can be done inside one transaction. In the SQL, each ? is the next argument. */

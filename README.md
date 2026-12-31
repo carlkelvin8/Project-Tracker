@@ -113,7 +113,8 @@ It runs on [Vercel](https://vercel.com), and keeps its data in [Supabase](https:
    - `SECRET_KEY`: another one, of at least 32 characters. It seals the passwords of the company's mailboxes. Only needed
      for sending email, and it can be added later
    - `ANTHROPIC_API_KEY`: optional, for the [assistant](#assistant) to write with AI. It can be added later
-3. **Deploy**, then open the address Vercel gives you. Enter the setup code, and you have the first admin account. Add
+3. **Deploy**, then open the address Vercel gives you. Enter the setup code, and you have the first admin account (ten
+   wrong codes, or passwords, from one place mean a 15 minute wait). Add
    everyone else under **People**. Each person gets a temporary password and chooses their own when they sign in. If you
    have a [starter file](#a-starter-file), load it under **Settings**.
 
