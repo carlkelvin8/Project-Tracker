@@ -260,6 +260,41 @@ test("open pages can tell that a record changed, without reading all projects ag
   assert.equal((await list(ben, "duties")).work, after.work);
 });
 
+test("settings: for admins and whoever can approve there, checked like any field, and logged", async (t) => {
+  const { admin, join } = await start(t);
+  const [ben, cy] = [await join("Ben", "coo"), await join("Cy")];
+  const now = async (call) => (await call("GET", "/api/settings")).data;
+  assert.equal((await now(ben)).values.another, true);
+  assert.deepEqual([(await now(ben)).can.includes("another"), (await now(cy)).can], [true, []]);
+  await refused(403, /admin/, cy, "POST", "/api/settings", { key: "another", value: false });
+  await refused(400, null, admin, "POST", "/api/settings", { key: "constructor", value: false });
+  assert.equal((await ben("POST", "/api/settings", { key: "another", value: false })).status, 200);
+  assert.equal((await now(cy)).values.another, false);
+  const line = (await admin("GET", "/api/log")).data.rows[0];
+  assert.deepEqual([line.by, line.what, line.kind, line.title], ["Ben", "added", "settings", "another"]);
+});
+
+test("people are reminded once when something of theirs is due, also when the daily run was skipped", async (t) => {
+  const { admin, join, idOf, db } = await start(t);
+  const [ben, cy] = [await join("Ben"), await join("Cy", "coo")];
+  const day = (n) => S.addDays(K.today(), n);
+  const heard = async (call) => (await call("GET", "/api/state")).data.notices.filter((n) => n.kind === "due").map((n) => [n.about ?? "task", n.heading, n.comment]);
+  const id = await put(admin, "duties", { title: "Permits", ownerId: await idOf("Ben"), review: day(-2) });
+  await put(admin, "duties", { title: "Long ago", ownerId: await idOf("Ben"), review: day(-9) });
+  await put(admin, "duties", { title: "Later", ownerId: await idOf("Ben"), review: day(4) });
+  await put(admin, "duties", { title: "Nobody's", review: day(0) });
+  await save(admin, (s) => ["a", "b"].reduce((now, x, i) => S.saveTask(now, { id: x, projectId: "p", title: x, owner: "Ben", due: day(i ? 5 : 0), comment: "" }), S.saveProject(s, { id: "p", name: "Site" })));
+  await db.write((x) => x.remind());
+  await db.write((x) => x.remind());
+  const date = (n) => new Date(`${day(n)}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  assert.deepEqual(await heard(ben), [["task", "", `Due on ${date(0)}`], ["duties", "Permits", `Look at it again on ${date(-2)}`]]);
+  assert.deepEqual(await heard(cy), [["duties", "Nobody's", `Look at it again on ${date(0)}`]], "whoever can give it to someone");
+  /* A date that moves is something new. */
+  await put(admin, "duties", { version: 1, review: day(1) }, id);
+  await db.write((x) => x.remind(day(1)));
+  assert.equal((await heard(ben)).filter(([kind, name]) => kind === "duties" && name === "Permits").length, 2);
+});
+
 test("who answers for what", async (t) => {
   const { admin, join, idOf } = await start(t);
   await join("Ben");

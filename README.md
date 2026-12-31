@@ -6,7 +6,7 @@ Track projects, tasks and due dates, in the look of the IzipCore website.
 - **Board** for each project: To do, In progress, Review, Done. Drag cards, or use the status menu on each one
 - **My tasks**: what is yours and not done, by when it is due
 - **Notifications**, live, when someone gives you a task, writes `@` and your name in a comment, or comments on a task
-  that is yours or that you commented on
+  that is yours or that you commented on, and a reminder on the day that something of yours is due
 - **All tasks**: search, and filter by status, owner and priority
 - **Calendar**: due dates by month; choose a day to add a task on it
 - **Timeline** (Gantt): when each task starts and is due, by project. Drag a bar to move it, or its ends to change one date

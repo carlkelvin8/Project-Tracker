@@ -7,7 +7,7 @@
 "use strict";
 const { records } = require("./records.js");
 
-const MODULES = [require("./organization.js")];
+const MODULES = [require("./organization.js"), require("./reminders.js")];
 /* Tables that are not kinds of records, for backups. The first list comes back when a backup is restored in the app;
    the second stays as it is, like accounts, so that nobody gets back a right that was taken away. */
 const EXTRA = ["moves", "remarks", "approvals"];

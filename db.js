@@ -182,7 +182,7 @@ function open(sql, { schema = "tracker" } = {}) {
     });
   }
 
-  /* ---- Once a day: clears out what is old, and makes a backup. On Vercel anyone can call the address that runs
+  /* ---- Once a day: clears out what is old, reminds people of what is due, and makes a backup. On Vercel anyone can call the address that runs
      this, so it looks before it does anything, and tries at most once an hour. ---- */
   async function daily() {
     if (!(await read((t) => t.dailyDue()))) return false;
@@ -193,6 +193,7 @@ function open(sql, { schema = "tracker" } = {}) {
       return true;
     });
     if (!mine) return false;
+    await write((t) => t.remind()).catch(console.error);
     try {
       await write((t) => t.addBackup("auto"));
       return true;
@@ -365,8 +366,8 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
      coalesce(l.comment, n.words) as comment from notices n
      left join tasks t on t.id = n.task_id left join users u on u.id = n.by_id left join log l on l.id = n.log_id
      where n.user_id = ? and (n.about is not null or t.deleted_at is null) order by n.id desc limit 50`, user.id);
-  const notify = (kind, by, taskId, people, logId = null) =>
-    insertAll("notices", people.map((p) => ({ user_id: p.id, task_id: taskId, log_id: logId, kind, by_id: by.id, at: now() })));
+  const notify = (kind, by, taskId, people, logId = null, words = "") =>
+    insertAll("notices", people.map((p) => ({ user_id: p.id, task_id: taskId, log_id: logId, kind, by_id: by.id, at: now(), words })));
   async function others(user, task) {
     const project = toProject(await get("select people from projects where id = ?", task.projectId));
     return (await all("select id, name, role from users where active and id <> ?", user.id)).filter((p) => S.canSee(p, project));
@@ -384,6 +385,14 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     const talking = new Set((await all("select distinct user_id from log where task_id = ? and comment <> ''", task.id)).map((l) => l.user_id));
     await notify("mention", user, task.id, people.filter((p) => named.has(p.name)), logId);
     await notify("comment", user, task.id, people.filter((p) => !named.has(p.name) && (talking.has(p.id) || isNamed(task.owner)(p))), logId);
+  }
+  /* `list` has [id, words] for each task that is due. See desk/reminders.js */
+  async function remindOfTasks(list) {
+    for (const [id, words] of list) {
+      const task = await get('select id, project_id as "projectId", owner from tasks where id = ?', id);
+      if (task.owner) await notify("due", { id: null }, id, (await others({ id: 0 }, task)).filter(isNamed(task.owner)), null, words);
+    }
+    if (list.length) await changed();
   }
   /* Those about one task or record, or all of them. Only their own pages show it. */
   async function markSeen(user, { taskId, about, recordId }) {
@@ -693,7 +702,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     await quietly();
     /* A backup from before there were positions leaves those that are here. */
     const stays = STAYS.filter((table) => !tables[table]);
-    for (const table of ["sessions", "misses", "uploads", "notices", "timers", "holds", ...RECORDS, ...STAYS.filter((table) => !stays.includes(table)).reverse(),
+    for (const table of ["sessions", "misses", "uploads", "notices", "reminders", "timers", "holds", ...RECORDS, ...STAYS.filter((table) => !stays.includes(table)).reverse(),
       "files", "log", "times", "tasks", "projects", "users"]) await run(`delete from ${table}`);
     for (const table of KEPT) if (!stays.includes(table)) await insertAll(table, tables[table] ?? []);
     if (!tables.departments) await run("update positions set department_id = null");
@@ -728,6 +737,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
     await run("delete from sessions where expires < ?", now());
     await run("delete from misses where at < ?", daysFromNow(-1));
     await run("delete from notices where at < ?", daysFromNow(-KEEP_NOTICES_DAYS));
+    await run("delete from reminders where day < now() - interval '60 days'");
     await run("delete from uploads where at < ?", daysFromNow(-1));
     await run(`delete from pieces p where not exists (select 1 from files f where f.id = p.file_id)
       and not exists (select 1 from uploads u where u.id = p.file_id)
@@ -737,7 +747,7 @@ function operations(query, { rev: revAtStart, work: workAtStart }, cache, rememb
   const t = {
     all, get, run, insertAll, changed, workAtStart, now, noteAudit, putFile, userAgain, logUpTo, lastLog, addToLog, dropFromLog,
     revFor, isEmpty, users, userByEmail, insertUser, startSession, userOf, logout, countTry, forgetTries, setPassword, changeUser,
-    addPerson, changePerson, state, change, markSeen, importProjects, addPart, addFile, findFile, piece, removeFile, addTime, removeTime, setTimer,
+    addPerson, changePerson, state, change, markSeen, remindOfTasks, importProjects, addPart, addFile, findFile, piece, removeFile, addTime, removeTime, setTimer,
     backups, findBackup, addBackup, setProblem, dailyDue, startDaily, restore, reserveFiles, addPiece, replaceAll, clearOut,
   };
   return desk(t);
