@@ -1,10 +1,15 @@
 /* The connection to Postgres, which Supabase runs. Everything goes in short transactions, because Supabase's pooler
    may give the next one another connection. */
 "use strict";
-const { Pool } = require("pg");
+const { Pool, types } = require("pg");
 const SUPABASE_CA = require("./supabase-ca.js");
 
 const HOW = "In Supabase, choose Connect, then Transaction pooler, and copy the address there.";
+
+/* How answers are read: days stay text like 2026-01-31, so that no time zone can move them, moments are what the browser
+   writes, and amounts are plain numbers. They are whole centavos, which are exact up to 90 trillion pesos. */
+const READ = { 20: Number, 1082: String, 1184: (value) => new Date(value).toISOString(), 1700: Number };
+const reading = { getTypeParser: (type, format) => READ[type] ?? types.getTypeParser(type, format) };
 
 /* Passwords are often pasted in as they are, so one with an @ or a # in it has to work too. */
 function settings(address) {
@@ -27,7 +32,7 @@ function settings(address) {
 }
 
 function connect(address) {
-  const pool = new Pool({ ...settings(address), max: 3, idleTimeoutMillis: 5000, connectionTimeoutMillis: 10000 });
+  const pool = new Pool({ ...settings(address), types: reading, max: 3, idleTimeoutMillis: 5000, connectionTimeoutMillis: 10000 });
   pool.on("error", () => {}); /* An unused connection was closed. The next request opens another. */
   const usedBefore = new WeakSet();
 
@@ -69,4 +74,4 @@ function connect(address) {
   return { transaction, close: () => pool.end() };
 }
 
-module.exports = { connect, settings };
+module.exports = { connect, settings, READ };

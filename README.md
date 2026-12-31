@@ -134,7 +134,8 @@ do this, so keep it safe.
 | File | What it holds |
 | --- | --- |
 | `server.js` | The API, and the page when it runs on a computer |
-| `db.js` | Accounts and data: the tables, and everything that reads or changes them |
+| `db.js` | Accounts and data: everything that reads or changes them |
+| `migrations/` | The tables. Each file runs once on a database, in order. To change the tables, add a file |
 | `api/index.js`, `vercel.json` | What Vercel runs, and how |
 | `postgres.js`, `supabase-ca.js` | The connection to the database |
 | `backups.js` | What a backup looks like, and which ones to keep |

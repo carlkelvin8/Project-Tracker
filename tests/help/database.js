@@ -3,12 +3,12 @@
 "use strict";
 const test = require("node:test");
 const { PGlite } = require("@electric-sql/pglite");
-const { connect } = require("../../postgres.js");
+const { connect, READ } = require("../../postgres.js");
 const { open } = require("../../db.js");
 
 /* The same as postgres.js makes, one transaction after another. */
 function inProcess() {
-  const started = PGlite.create();
+  const started = PGlite.create({ parsers: READ });
   let queue = started;
   const transaction = (opening, work) => {
     const turn = queue.then(async () => {

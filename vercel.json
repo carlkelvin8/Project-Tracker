@@ -5,6 +5,7 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "regions": ["sin1"],
+  "functions": { "api/index.js": { "includeFiles": "migrations/*.sql" } },
   "rewrites": [{ "source": "/api/(.*)", "destination": "/api" }],
   "crons": [{ "path": "/api/daily", "schedule": "0 18 * * *" }],
   "headers": [
