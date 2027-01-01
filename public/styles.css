@@ -193,7 +193,7 @@ nav a[aria-current] { background: #fff; color: var(--sheet); }
 .theme .picks label { flex: 1; padding: 5px 0; border-radius: 8px; text-align: center; }
 
 /* ---- Page ---- */
-main { width: 100%; max-width: 1360px; padding: clamp(16px, 2.4vw, 36px); }
+main { width: 100%; padding: clamp(16px, 2.4vw, 36px); }
 main > section + section { margin-top: 40px; }
 .head, .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; margin-bottom: 16px; }
 .page-head { align-items: flex-end; margin-bottom: 24px; }
