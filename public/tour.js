@@ -3,18 +3,18 @@
 (function () {
   "use strict";
   const STEPS = [
-    ["", "Welcome sa tracker", "Mabilis na guide kung nasaan ang mga bagay. I-click ang Next, o Skip para isara."],
-    ['#nav a[href="#/"]', "Overview", "Dito ka magsimula: makikita ang overdue, mga malapit na ang due, at progress ng bawat project."],
-    ['#nav a[data-area="dashboard"]', "Dashboard", "Mga numero ng company: sales, pera, projects, at support."],
-    ["main .first [data-act=new-project], #nav [data-act=new-project]", "Add a project", "Gumawa ng project, hatiin sa tasks, tapos ilipat mula To do hanggang Done."],
-    ['#nav a[href="#/mine"]', "My tasks", "Lahat ng naka-assign sa iyo na hindi pa tapos."],
-    ['#nav a[href="#/calendar"]', "Calendar", "Mga due date per month. Pumili ng araw para magdagdag ng task."],
-    ['#nav [data-group="Company"] summary', "Company and more", "Nasa mga group na ito ang news, team, goals, reports, sales, delivery, at finance."],
-    [".seek", "Search", "Hanapin ang kahit ano. Pwede ring pindutin ang Ctrl K."],
-    ["#bell", "Notifications", "Dito lalabas ang mga task na binigay sa iyo, mentions, at reminders."],
-    ["#side-foot #show-guide", "Yun na!", "Pwede mong buksan ulit ang guide dito."],
+    ["", "Welcome to the tracker", "A short guide to where things are. Press Next, or Skip to close it."],
+    ['#nav a[href="#/"]', "Overview", "Start here: what is overdue, what is due soon, and how far each project is."],
+    ['#nav a[data-area="dashboard"]', "Dashboard", "The company's numbers: sales, money, projects and support."],
+    ["main .first [data-act=new-project], #nav [data-act=new-project]", "Add a project", "Make a project, then break it into tasks and move them from To do to Done."],
+    ['#nav a[href="#/mine"]', "My tasks", "Everything that is yours and not done yet."],
+    ['#nav a[href="#/calendar"]', "Calendar", "Due dates by month. Choose a day to add a task on it."],
+    ['#nav [data-group="Company"] summary', "Company and more", "News, team, goals, reports, sales, delivery and finance are in these groups."],
+    [".seek", "Search", "Find anything. You can also press Ctrl K."],
+    ["#bell", "Notifications", "Tasks given to you, mentions and reminders show here."],
+    ["#side-foot #show-guide", "That is all", "You can open this guide again here."],
     /* On a phone, the menu is behind one button. */
-    [".more", "Menu", "Nasa menu na ito ang iba pa."],
+    [".more", "Menu", "Everything else is in this menu."],
   ];
   const dialog = document.createElement("dialog");
   dialog.className = "tour";
