@@ -162,14 +162,15 @@ npm install
 npm start
 ```
 
-It is at http://localhost:3000. With the address of the hosted tracker, this shows the same projects.
+It is at http://localhost:3000. If there is no account yet, starting it makes the admin account `test@gmail.com` and shows
+its password once. With the address of the hosted tracker, this shows the same projects.
 
 These can be set in the terminal, or in `.env`, one `NAME=value` on each line.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `DATABASE_URL` | | The address of the database, with its password. Keep it secret: it opens everything |
-| `SETUP_CODE` | a new one, shown when it starts | The code for creating the first admin account |
+| `SETUP_CODE` | a new one each start | The code for creating the first admin account online |
 | `SECRET_KEY` | | At least 32 random characters. Seals the passwords of mailboxes. With another key, they have to be entered again |
 | `SITE_URL` | what Vercel says | Where people open the tracker, like `https://tracker.example.com`. Emails link to it. Set it when you use your own domain |
 | `ANTHROPIC_API_KEY` | | Optional. A key of the Claude API, so the assistant can write with AI. Keep it secret |

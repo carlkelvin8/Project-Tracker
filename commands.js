@@ -12,6 +12,7 @@ const { readBackup } = require("./backups.js");
 const { settings } = require("./settings.js");
 const { connectAI } = require("./ai.js");
 
+const FIRST_ADMIN = "test@gmail.com";
 const OLD_DATA = path.join("data", "tracker.db"); /* Where it all was before it moved to Postgres */
 
 /* Puts a whole backup in place, accounts too. What is there now becomes a backup first. */
@@ -44,11 +45,13 @@ async function start(db) {
   await new Promise((done, failed) => server.once("error", failed).listen(port, host, done));
   const address = `http://${["127.0.0.1", "0.0.0.0"].includes(host) ? "localhost" : host}:${port}/`;
   console.log(`Project Tracker is running at ${address}`);
-  if (empty) {
-    console.log(`Create the first admin account here:\n  ${address}#/setup/${setupCode}`);
-    if (fs.existsSync(path.join(__dirname, OLD_DATA))) {
-      console.log(`Or bring everything from before: stop this, then run\n  npm run restore -- ${OLD_DATA}`);
-    }
+  if (empty && fs.existsSync(path.join(__dirname, OLD_DATA))) {
+    console.log(`To bring everything from before, stop this, then run\n  npm run restore -- ${OLD_DATA}`);
+  } else if (empty) {
+    /* Nobody has to register: the first admin is made here. The password is new each time, and is not kept in the code. */
+    const password = crypto.randomBytes(9).toString("base64url");
+    await db.setup({ name: "Test", email: FIRST_ADMIN, password });
+    console.log(`Sign in with this admin account. The password is shown only now:\n\n  Email     ${FIRST_ADMIN}\n  Password  ${password}\n`);
   }
   /* On Vercel, cron jobs do this. */
   const daily = () => db.daily().catch((error) => console.error(error));

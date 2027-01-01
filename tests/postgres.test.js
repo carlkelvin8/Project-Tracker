@@ -94,14 +94,14 @@ test("the commands: start, recover and restore", real, async (t) => {
     run.on("close", (code) => done({ code, words }));
   });
   assert.match((await command(["recover"])).words, /no accounts yet/);
-  const { words, run } = await command([], /#\/setup\/\w+/);
-  const [, base, code] = /(http:\S+)#\/setup\/(\w+)/.exec(words);
+  const { words, run } = await command([], /Password\s+\S+\s*\n/);
+  const [, base] = /running at (http:\S+)/.exec(words);
   const post = (path, data) => fetch(base + path, { method: "POST", body: JSON.stringify(data) });
-  assert.equal((await post("api/setup", { code, name: "Ana", email: "ana@a.test", password: "password1" })).status, 200);
+  assert.equal((await post("api/login", { email: "test@gmail.com", password: /Password\s+(\S+)/.exec(words)[1] })).status, 200);
   /* While the tracker runs */
   const recovered = await command(["recover"]);
   assert.equal(recovered.code, 0, recovered.words);
-  assert.equal((await post("api/login", { email: "ana@a.test", password: /Password\s+(\S+)/.exec(recovered.words)[1] })).status, 200);
+  assert.equal((await post("api/login", { email: "test@gmail.com", password: /Password\s+(\S+)/.exec(recovered.words)[1] })).status, 200);
   const failed = await command(["restore", "nowhere.backup"]);
   assert.deepEqual([failed.code, /no file/.test(failed.words)], [1, true]);
   run.kill();
