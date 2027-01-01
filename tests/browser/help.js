@@ -37,9 +37,13 @@ function browserTest(name, steps, { ai } = {}) {
     });
     const errors = [];
     /* Each page is a separate person: they share no cookies. */
-    const page = async ({ slow, ...options } = {}) => {
+    const page = async ({ slow, guide, ...options } = {}) => {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
       const p = await context.newPage();
+      /* The first-visit guide would cover the page. It has a test of its own. */
+      if (!guide) await context.addInitScript(() => (Storage.prototype.getItem = new Proxy(Storage.prototype.getItem, {
+        apply: (get, store, [key]) => (key.startsWith("izipcore-tour:") ? "seen" : Reflect.apply(get, store, [key])),
+      })));
       /* Coming back to a page makes it look for changes at once, so the tests need not wait for the clock. */
       if (!slow) await p.addInitScript(() => setInterval(() => window.dispatchEvent(new Event("focus")), 400));
       p.setDefaultTimeout(10000);

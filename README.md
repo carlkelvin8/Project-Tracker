@@ -101,6 +101,7 @@ is still missing is in [the implementation report](docs/report.md).
 - **Installable** on phones and computers, with its own icon. Notifications can also show outside the page while the
   tracker is open
 - Undo after deleting, plus backup export and import
+- **Guide** on the first visit, with an arrow to each part of the page; **Show the guide** in the menu opens it again
 
 ## Put it online
 

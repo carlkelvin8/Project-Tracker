@@ -499,6 +499,21 @@ legend { padding: 0; }
 dialog { width: min(780px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; overflow-y: auto; border: 0; border-radius: 22px; background: var(--paper); color: inherit; }
 dialog::backdrop { background: var(--backdrop); }
 
+/* The first-visit guide: the part it is about stays clear, the rest is dimmed */
+dialog.tour { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border-radius: 0; background: transparent; overflow: hidden; }
+dialog.tour::backdrop { background: transparent; }
+.tour-ring { position: fixed; border: 3px solid #fff; border-radius: 14px; box-shadow: 0 0 0 200vmax rgb(5 9 28 / 0.72); }
+.tour-arrow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.tour-arrow path { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.tour-card { position: fixed; display: grid; gap: 10px; width: min(340px, calc(100% - 24px)); padding: 20px; border-radius: 18px; background: var(--paper); color: var(--ink); }
+.tour-card small { color: var(--muted); }
+.tour-card h2 { font-size: 20px; }
+.tour-card > div { display: flex; justify-content: flex-end; gap: 8px; }
+.tour-card [data-tour="skip"] { margin-right: auto; }
+.tour.centered .tour-card { position: static; margin: 30vh auto 0; }
+.tour.centered .tour-ring { top: 50%; left: 50%; width: 0; height: 0; border: 0; }
+.tour.centered .tour-arrow { display: none; }
+
 /* The form is a drawing sheet: the name is the drawing, its facts sit in the title block */
 .plan { padding: 26px 28px 28px; box-shadow: inset 0 0 0 8px var(--sheet), inset 0 0 0 9.5px rgba(255, 255, 255, 0.72); }
 .plan h2 { color: var(--pale); font-size: 15px; font-weight: 600; letter-spacing: 0; }
