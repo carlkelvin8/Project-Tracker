@@ -666,6 +666,7 @@ section > h2 + .rows, section > h2 + .sheet-box { margin-top: 12px; }
   .pieces li > :is(div, p) { grid-column: 1 / -1; }
   .follow li > :is(div, p, .actions) { grid-column: 1 / -1; }
   .period .switch { width: 100%; }
+  .period .switch button { flex: 1; min-width: 0; padding: 0 2px; text-align: center; }
   .turn { width: 100%; justify-content: space-between; }
   .chart { padding-inline: 16px; }
   .plot { margin-left: 46px; }

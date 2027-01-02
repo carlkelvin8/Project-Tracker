@@ -220,7 +220,8 @@ test("pace, hours, and a mail server that says no", async (t) => {
   config.clock = clock;
   assert.equal(await it.send(), 5, "a few at a time");
   assert.equal(await it.send(), 0);
-  const later = () => it.look("update messages set sent_at = sent_at - interval '10 minutes', send_at = null");
+  /* Ten minutes back, but never into yesterday: the limit of a mailbox is for one day in Manila. */
+  const later = () => it.look("update messages set sent_at = greatest(sent_at - interval '10 minutes', date_trunc('day', now() at time zone 'Asia/Manila') at time zone 'Asia/Manila'), send_at = null");
   await later();
   await put(dan, "mailboxes", { version: (await show(dan, "mailboxes", box)).row.version, daily: 5 }, box);
   assert.equal(await it.send(), 0, "no more than the mailbox may in a day");
